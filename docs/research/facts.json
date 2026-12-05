@@ -1,0 +1,198 @@
+{
+  "version": "32.8.1",
+  "pages": [
+    {
+      "id": "lFpzQ4eIWBw-dW38MiSx",
+      "name": "Page-1",
+      "cells": [
+        {
+          "id": "1",
+          "type": "layer"
+        },
+        {
+          "id": "UbHxOVLJQ_dnVhL3fxGw-26",
+          "type": "node",
+          "parent": "1",
+          "label": "Claude"
+        },
+        {
+          "id": "UbHxOVLJQ_dnVhL3fxGw-27",
+          "type": "node",
+          "parent": "1",
+          "label": "Events\n(prompt / tool call / stop)",
+          "html": "Events<br>(prompt / tool call / stop)"
+        },
+        {
+          "id": "UbHxOVLJQ_dnVhL3fxGw-28",
+          "type": "node",
+          "parent": "1",
+          "label": "Hook(s)"
+        },
+        {
+          "id": "UbHxOVLJQ_dnVhL3fxGw-29",
+          "type": "node",
+          "parent": "1",
+          "label": "Dispatcher\n(rule-based routing)",
+          "html": "Dispatcher<br>(rule-based routing)"
+        },
+        {
+          "id": "UbHxOVLJQ_dnVhL3fxGw-30",
+          "type": "node",
+          "parent": "1",
+          "label": "Fact Check\nStrategy",
+          "html": "Fact Check<br>Strategy"
+        },
+        {
+          "id": "UbHxOVLJQ_dnVhL3fxGw-31",
+          "type": "node",
+          "parent": "1",
+          "label": "Guidelines\nStrategy",
+          "html": "Guidelines<br>Strategy"
+        },
+        {
+          "id": "UbHxOVLJQ_dnVhL3fxGw-32",
+          "type": "node",
+          "parent": "1",
+          "label": "Architecture\nStrategy",
+          "html": "Architecture<br>Strategy"
+        },
+        {
+          "id": "UbHxOVLJQ_dnVhL3fxGw-33",
+          "type": "node",
+          "parent": "1",
+          "label": "Decision\nModel",
+          "html": "Decision<br>Model"
+        },
+        {
+          "id": "UbHxOVLJQ_dnVhL3fxGw-34",
+          "type": "node",
+          "parent": "1",
+          "label": "Knowledge Store\n(SQLite)",
+          "html": "Knowledge Store<br>(SQLite)"
+        },
+        {
+          "id": "UbHxOVLJQ_dnVhL3fxGw-35",
+          "type": "node",
+          "parent": "1",
+          "label": "MCP Server"
+        },
+        {
+          "id": "UbHxOVLJQ_dnVhL3fxGw-36",
+          "type": "edge",
+          "parent": "1",
+          "source": "UbHxOVLJQ_dnVhL3fxGw-27",
+          "target": "UbHxOVLJQ_dnVhL3fxGw-28",
+          "label": "Triggers"
+        },
+        {
+          "id": "UbHxOVLJQ_dnVhL3fxGw-37",
+          "type": "edge",
+          "parent": "1",
+          "source": "UbHxOVLJQ_dnVhL3fxGw-28",
+          "target": "UbHxOVLJQ_dnVhL3fxGw-29",
+          "label": "Uses"
+        },
+        {
+          "id": "UbHxOVLJQ_dnVhL3fxGw-38",
+          "type": "edge",
+          "parent": "1",
+          "source": "UbHxOVLJQ_dnVhL3fxGw-29",
+          "target": "UbHxOVLJQ_dnVhL3fxGw-28",
+          "label": "Returns inject / block"
+        },
+        {
+          "id": "UbHxOVLJQ_dnVhL3fxGw-39",
+          "type": "edge",
+          "parent": "1",
+          "source": "UbHxOVLJQ_dnVhL3fxGw-28",
+          "target": "UbHxOVLJQ_dnVhL3fxGw-26",
+          "label": "Adds context / denies"
+        },
+        {
+          "id": "UbHxOVLJQ_dnVhL3fxGw-40",
+          "type": "edge",
+          "parent": "1",
+          "source": "UbHxOVLJQ_dnVhL3fxGw-29",
+          "target": "UbHxOVLJQ_dnVhL3fxGw-30",
+          "label": "Delegates"
+        },
+        {
+          "id": "UbHxOVLJQ_dnVhL3fxGw-41",
+          "type": "edge",
+          "parent": "1",
+          "source": "UbHxOVLJQ_dnVhL3fxGw-29",
+          "target": "UbHxOVLJQ_dnVhL3fxGw-31"
+        },
+        {
+          "id": "UbHxOVLJQ_dnVhL3fxGw-42",
+          "type": "edge",
+          "parent": "1",
+          "source": "UbHxOVLJQ_dnVhL3fxGw-29",
+          "target": "UbHxOVLJQ_dnVhL3fxGw-32"
+        },
+        {
+          "id": "UbHxOVLJQ_dnVhL3fxGw-43",
+          "type": "edge",
+          "parent": "1",
+          "source": "UbHxOVLJQ_dnVhL3fxGw-30",
+          "target": "UbHxOVLJQ_dnVhL3fxGw-34",
+          "label": "Reads"
+        },
+        {
+          "id": "UbHxOVLJQ_dnVhL3fxGw-44",
+          "type": "edge",
+          "parent": "1",
+          "source": "UbHxOVLJQ_dnVhL3fxGw-31",
+          "target": "UbHxOVLJQ_dnVhL3fxGw-34",
+          "label": "Reads"
+        },
+        {
+          "id": "UbHxOVLJQ_dnVhL3fxGw-45",
+          "type": "edge",
+          "parent": "1",
+          "source": "UbHxOVLJQ_dnVhL3fxGw-32",
+          "target": "UbHxOVLJQ_dnVhL3fxGw-34",
+          "label": "Reads"
+        },
+        {
+          "id": "UbHxOVLJQ_dnVhL3fxGw-46",
+          "type": "edge",
+          "parent": "1",
+          "source": "UbHxOVLJQ_dnVhL3fxGw-30",
+          "target": "UbHxOVLJQ_dnVhL3fxGw-33",
+          "label": "Uses if ambiguous"
+        },
+        {
+          "id": "UbHxOVLJQ_dnVhL3fxGw-47",
+          "type": "edge",
+          "parent": "1",
+          "source": "UbHxOVLJQ_dnVhL3fxGw-31",
+          "target": "UbHxOVLJQ_dnVhL3fxGw-33"
+        },
+        {
+          "id": "UbHxOVLJQ_dnVhL3fxGw-48",
+          "type": "edge",
+          "parent": "1",
+          "source": "UbHxOVLJQ_dnVhL3fxGw-32",
+          "target": "UbHxOVLJQ_dnVhL3fxGw-33"
+        },
+        {
+          "id": "UbHxOVLJQ_dnVhL3fxGw-49",
+          "type": "edge",
+          "parent": "1",
+          "source": "UbHxOVLJQ_dnVhL3fxGw-26",
+          "target": "UbHxOVLJQ_dnVhL3fxGw-35",
+          "label": "Remembers / queries"
+        },
+        {
+          "id": "UbHxOVLJQ_dnVhL3fxGw-50",
+          "type": "edge",
+          "parent": "1",
+          "source": "UbHxOVLJQ_dnVhL3fxGw-35",
+          "target": "UbHxOVLJQ_dnVhL3fxGw-34",
+          "label": "Reads / writes"
+        }
+      ]
+    }
+  ]
+}
