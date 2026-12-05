@@ -1,0 +1,210 @@
+{
+  "version": 1,
+  "profile_id": "addamsson",
+  "project_id": "never-say-it-twice",
+  "generator_version": "2.0.0",
+  "last_applied_at": "2026-12-05T14:26:26.69714467Z",
+  "managed_files": {
+    ".claude/skills/code-review/SKILL.md": {
+      "hash": "9c921a8d88138a41401d8897ca1bb852088ab1b7b605cdd04edc13e3e8aab6dd",
+      "asset_id": "code-review",
+      "source_rel": "SKILL.md"
+    },
+    ".claude/skills/code-review/agents/openai.yaml": {
+      "hash": "8229ca854e11dc8e6aef2131ee03f31fb1561cf905fab9ccc325180cf3331352",
+      "asset_id": "code-review",
+      "source_rel": "agents/openai.yaml"
+    },
+    ".claude/skills/codebase-design/DEEPENING.md": {
+      "hash": "f3dd099ce99289bd213914d8ee3e2429b78309c3957ca4583f7659551b1d53c1",
+      "asset_id": "codebase-design",
+      "source_rel": "DEEPENING.md"
+    },
+    ".claude/skills/codebase-design/DESIGN-IT-TWICE.md": {
+      "hash": "c222ab5a82e0405672eb9062d62496139a08828e45d07fc5f18e4952c10fac1a",
+      "asset_id": "codebase-design",
+      "source_rel": "DESIGN-IT-TWICE.md"
+    },
+    ".claude/skills/codebase-design/SKILL.md": {
+      "hash": "2c20617f87ec8af6a434859f381b2f061a69b530444e74eb39e78bb016a6d1e2",
+      "asset_id": "codebase-design",
+      "source_rel": "SKILL.md"
+    },
+    ".claude/skills/codebase-design/agents/openai.yaml": {
+      "hash": "edebc9e4fcfe102114012575eaa9600b9b5fd08c311664f389c36e7bc717740f",
+      "asset_id": "codebase-design",
+      "source_rel": "agents/openai.yaml"
+    },
+    ".claude/skills/domain-modeling/ADR-FORMAT.md": {
+      "hash": "944c92aa790e8fbdc9199640b170979abb8a34ba8d0fe18c2a01a63bce140ca0",
+      "asset_id": "domain-modeling",
+      "source_rel": "ADR-FORMAT.md"
+    },
+    ".claude/skills/domain-modeling/GLOSSARY-FORMAT.md": {
+      "hash": "21dcc40cdec8e151a829b98ab1517c1867bc444e3665134a98c6983411996801",
+      "asset_id": "domain-modeling",
+      "source_rel": "GLOSSARY-FORMAT.md"
+    },
+    ".claude/skills/domain-modeling/SKILL.md": {
+      "hash": "7b925d7b1e341a2eeae33ad68a8a8c0ab889a38ddd22a7598e4c240e5a7556a3",
+      "asset_id": "domain-modeling",
+      "source_rel": "SKILL.md"
+    },
+    ".claude/skills/domain-modeling/agents/openai.yaml": {
+      "hash": "f6bf2aa996c6e6f53fdd0708e18a0d16a56aed8322cca59fedbe3c0d2c75f06b",
+      "asset_id": "domain-modeling",
+      "source_rel": "agents/openai.yaml"
+    },
+    ".claude/skills/grill-me/SKILL.md": {
+      "hash": "caaf8b8de1684f96e26b28f3c29189db5c89cce4b73e1c93d86164f66ef88637",
+      "asset_id": "grill-me",
+      "source_rel": "SKILL.md"
+    },
+    ".claude/skills/grill-me/agents/openai.yaml": {
+      "hash": "c061e39c3e0f9d865fb1b97556d485704af2a8a58f4b8221a8917a5c2074a32b",
+      "asset_id": "grill-me",
+      "source_rel": "agents/openai.yaml"
+    },
+    ".claude/skills/grill-with-docs/SKILL.md": {
+      "hash": "7de372c13488f1ee96cc11cd8907b56b6809cc93eef776eeddd37de6b6cbe3fe",
+      "asset_id": "grill-with-docs",
+      "source_rel": "SKILL.md"
+    },
+    ".claude/skills/grill-with-docs/agents/openai.yaml": {
+      "hash": "94cd0ab161fb468a836349f5ed482ba58ce8e709a05c57ce533d739dbd35cca9",
+      "asset_id": "grill-with-docs",
+      "source_rel": "agents/openai.yaml"
+    },
+    ".claude/skills/grilling/SKILL.md": {
+      "hash": "a146842ed93ca43d833550fa9adf02e58cb63c83fea9d4b4522995b82242d4e2",
+      "asset_id": "grilling",
+      "source_rel": "SKILL.md"
+    },
+    ".claude/skills/grilling/agents/openai.yaml": {
+      "hash": "1411d7df7d99b7e621a1ff8283c8133cc2464be63d064e52d8ce169c6800ee9b",
+      "asset_id": "grilling",
+      "source_rel": "agents/openai.yaml"
+    },
+    ".claude/skills/handoff/SKILL.md": {
+      "hash": "4cbb043950dad2ffd3662ff1a5a0b51ae676004b5cae10e3787e8ee7a4ee69d3",
+      "asset_id": "handoff",
+      "source_rel": "SKILL.md"
+    },
+    ".claude/skills/handoff/agents/openai.yaml": {
+      "hash": "5c479fd562c691851690e8b18c8501045bef0943c10743d636b2fae26add1d28",
+      "asset_id": "handoff",
+      "source_rel": "agents/openai.yaml"
+    },
+    ".claude/skills/research/SKILL.md": {
+      "hash": "1f629e18ab899412683bc6a1c4efb4339999e27c2fdac328f26ee10a8c031d33",
+      "asset_id": "research",
+      "source_rel": "SKILL.md"
+    },
+    ".claude/skills/research/agents/openai.yaml": {
+      "hash": "9b4c470d63221c1f68f22df70b83e2f12401b317babe0d1b7b5f24a974474d0d",
+      "asset_id": "research",
+      "source_rel": "agents/openai.yaml"
+    },
+    ".codex/skills/code-review/SKILL.md": {
+      "hash": "9c921a8d88138a41401d8897ca1bb852088ab1b7b605cdd04edc13e3e8aab6dd",
+      "asset_id": "code-review",
+      "source_rel": "SKILL.md"
+    },
+    ".codex/skills/code-review/agents/openai.yaml": {
+      "hash": "8229ca854e11dc8e6aef2131ee03f31fb1561cf905fab9ccc325180cf3331352",
+      "asset_id": "code-review",
+      "source_rel": "agents/openai.yaml"
+    },
+    ".codex/skills/codebase-design/DEEPENING.md": {
+      "hash": "f3dd099ce99289bd213914d8ee3e2429b78309c3957ca4583f7659551b1d53c1",
+      "asset_id": "codebase-design",
+      "source_rel": "DEEPENING.md"
+    },
+    ".codex/skills/codebase-design/DESIGN-IT-TWICE.md": {
+      "hash": "c222ab5a82e0405672eb9062d62496139a08828e45d07fc5f18e4952c10fac1a",
+      "asset_id": "codebase-design",
+      "source_rel": "DESIGN-IT-TWICE.md"
+    },
+    ".codex/skills/codebase-design/SKILL.md": {
+      "hash": "2c20617f87ec8af6a434859f381b2f061a69b530444e74eb39e78bb016a6d1e2",
+      "asset_id": "codebase-design",
+      "source_rel": "SKILL.md"
+    },
+    ".codex/skills/codebase-design/agents/openai.yaml": {
+      "hash": "edebc9e4fcfe102114012575eaa9600b9b5fd08c311664f389c36e7bc717740f",
+      "asset_id": "codebase-design",
+      "source_rel": "agents/openai.yaml"
+    },
+    ".codex/skills/domain-modeling/ADR-FORMAT.md": {
+      "hash": "944c92aa790e8fbdc9199640b170979abb8a34ba8d0fe18c2a01a63bce140ca0",
+      "asset_id": "domain-modeling",
+      "source_rel": "ADR-FORMAT.md"
+    },
+    ".codex/skills/domain-modeling/GLOSSARY-FORMAT.md": {
+      "hash": "21dcc40cdec8e151a829b98ab1517c1867bc444e3665134a98c6983411996801",
+      "asset_id": "domain-modeling",
+      "source_rel": "GLOSSARY-FORMAT.md"
+    },
+    ".codex/skills/domain-modeling/SKILL.md": {
+      "hash": "7b925d7b1e341a2eeae33ad68a8a8c0ab889a38ddd22a7598e4c240e5a7556a3",
+      "asset_id": "domain-modeling",
+      "source_rel": "SKILL.md"
+    },
+    ".codex/skills/domain-modeling/agents/openai.yaml": {
+      "hash": "f6bf2aa996c6e6f53fdd0708e18a0d16a56aed8322cca59fedbe3c0d2c75f06b",
+      "asset_id": "domain-modeling",
+      "source_rel": "agents/openai.yaml"
+    },
+    ".codex/skills/grill-me/SKILL.md": {
+      "hash": "caaf8b8de1684f96e26b28f3c29189db5c89cce4b73e1c93d86164f66ef88637",
+      "asset_id": "grill-me",
+      "source_rel": "SKILL.md"
+    },
+    ".codex/skills/grill-me/agents/openai.yaml": {
+      "hash": "c061e39c3e0f9d865fb1b97556d485704af2a8a58f4b8221a8917a5c2074a32b",
+      "asset_id": "grill-me",
+      "source_rel": "agents/openai.yaml"
+    },
+    ".codex/skills/grill-with-docs/SKILL.md": {
+      "hash": "7de372c13488f1ee96cc11cd8907b56b6809cc93eef776eeddd37de6b6cbe3fe",
+      "asset_id": "grill-with-docs",
+      "source_rel": "SKILL.md"
+    },
+    ".codex/skills/grill-with-docs/agents/openai.yaml": {
+      "hash": "94cd0ab161fb468a836349f5ed482ba58ce8e709a05c57ce533d739dbd35cca9",
+      "asset_id": "grill-with-docs",
+      "source_rel": "agents/openai.yaml"
+    },
+    ".codex/skills/grilling/SKILL.md": {
+      "hash": "a146842ed93ca43d833550fa9adf02e58cb63c83fea9d4b4522995b82242d4e2",
+      "asset_id": "grilling",
+      "source_rel": "SKILL.md"
+    },
+    ".codex/skills/grilling/agents/openai.yaml": {
+      "hash": "1411d7df7d99b7e621a1ff8283c8133cc2464be63d064e52d8ce169c6800ee9b",
+      "asset_id": "grilling",
+      "source_rel": "agents/openai.yaml"
+    },
+    ".codex/skills/handoff/SKILL.md": {
+      "hash": "4cbb043950dad2ffd3662ff1a5a0b51ae676004b5cae10e3787e8ee7a4ee69d3",
+      "asset_id": "handoff",
+      "source_rel": "SKILL.md"
+    },
+    ".codex/skills/handoff/agents/openai.yaml": {
+      "hash": "5c479fd562c691851690e8b18c8501045bef0943c10743d636b2fae26add1d28",
+      "asset_id": "handoff",
+      "source_rel": "agents/openai.yaml"
+    },
+    ".codex/skills/research/SKILL.md": {
+      "hash": "1f629e18ab899412683bc6a1c4efb4339999e27c2fdac328f26ee10a8c031d33",
+      "asset_id": "research",
+      "source_rel": "SKILL.md"
+    },
+    ".codex/skills/research/agents/openai.yaml": {
+      "hash": "9b4c470d63221c1f68f22df70b83e2f12401b317babe0d1b7b5f24a974474d0d",
+      "asset_id": "research",
+      "source_rel": "agents/openai.yaml"
+    }
+  },
+  "ignored_paths": null
+}
