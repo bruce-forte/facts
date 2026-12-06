@@ -1,0 +1,4 @@
+- **Their words:** (none; a Trail stop hook asked me to save a learning for the commit or say there was nothing worth keeping)
+- **What I did:** I answered that nothing new was worth keeping: the commit already carried the learning about the confirmation form, and the MVP plan is in docs/ROADMAP.md.
+- **Files changed:** none.
+- **Where it stands:** waiting for them to review the MVP plan. docs/ROADMAP.md and two work log entries are not committed.
