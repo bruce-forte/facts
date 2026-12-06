@@ -1,0 +1,4 @@
+- **Their words:** (none; a Trail stop hook asked me to save a learning or say there was nothing worth keeping)
+- **What I did:** I saved one Trail learning about the vendoring rule and the prototype findings. Trail's check refused it first because the files it names are not committed yet; I saved it with the override flag.
+- **Files changed:** .trail/learnings/2026-12-06-third-party-python-may-be-committed-bruce.md
+- **Where it stands:** waiting for them: the seven interactive checks, and whether to commit.

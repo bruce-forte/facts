@@ -1,0 +1,19 @@
+{
+  "mcpServers": {
+    "deferred": {
+      "command": "python3",
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/server.py",
+        "deferred"
+      ]
+    },
+    "always": {
+      "command": "python3",
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/server.py",
+        "always"
+      ],
+      "alwaysLoad": true
+    }
+  }
+}

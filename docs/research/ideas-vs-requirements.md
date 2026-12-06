@@ -106,6 +106,20 @@ Trail-Code saves "learnings" per repository and has paid for several of our desi
 
 **Must not copy from Trail:** default-on telemetry, `git fetch` at session start, `npx -y` in `.mcp.json`, the update check, cloud sync.
 
+## Loose ends closed (2026-12-06, second interview)
+
+- **Event schema.** The proposed schema is accepted. It is written as JSON Schema (draft-07) in one file, the single source of truth, and checked at runtime in the write function by a vendored copy of `fastjsonschema`. The pinned version is 2.21.2: 2.22.3 does not run on Python 3.9.
+- **Vendoring rule** (owner's idea). Third-party packages may be committed into the plugin when they are pure Python. Packages with compiled code cannot be vendored, because a binary is tied to one Python version, system and processor; the standard `jsonschema` package fails this test. The licence text of each vendored package ships with it and the README says so.
+- **Violation.** A violation is a tool call that hits a rule's matcher. The first goes through, with a reminder and a `fact.violated` event. The second, in any session, promotes the rule; it and later matching calls are denied.
+- **Lifting a block.** The deny reason tells Claude to ask the user. The user types a phrase such as `allow <fact id>`; the UserPromptSubmit hook, not Claude, sees the typed text and grants one pass for the next matching call, recorded as an event. A lasting change means retiring or editing the rule.
+- **Capture trigger.** The UserPromptSubmit hook spots directive or decision wording in typed text and adds a nudge to call `remember`. The Stop hook checks once per turn and reminds once if a nudged turn ended with no call. Standing guidance sits in the MCP `instructions` string.
+- **Failure mode.** Hooks fail open, loudly: the launcher prints one visible warning per session when `python3` is missing or the dispatcher crashes, and errors go to a gitignored log in `.facts/`. The README names Python 3.9 or newer as the one requirement.
+- **User commands.** One skill, `/facts:review`, for pending, stale and recently saved facts; everything else in plain language through the MCP tools; a readable list in `.facts/FACTS.md`. Whether the review flow works well inside Claude Code is to be checked. The fallback is a small hand-run command; note that a plugin's `bin/` is on the PATH only for Claude's Bash tool, so by hand it needs a full path or an alias.
+- **Platforms.** Linux and macOS. Windows is out of scope.
+- **Prototypes.** Throwaway plugins live in `prototypes/`, outside `solution/`. Results: [prototype-results.md](./prototype-results.md).
+
+**From the first prototype run.** A PreToolUse hook must allow the plugin's own MCP tools, or every `remember` call stops at a permission prompt. UserPromptSubmit also fires for task notifications, so the typed-text filter is required.
+
 ## Not yet decided
 
-Nothing from the interview remains open. The exact event schema is a proposal until the store is built, and the open risks above are still untested.
+- Which dialog mechanism confirms a doubtful fact (MCP elicitation, the `requiresUserInteraction` prompt, or Claude's own question dialog). Waiting for the interactive checks in `prototypes/probe/README.md`.

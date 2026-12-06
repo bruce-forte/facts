@@ -1,0 +1,13 @@
+- **Their words:**
+  - "I've read the research docs. Let's tie up all the leftover loose ends. i see some open questions and decisions we have to make before we can come up with an MVP implementation plan. /grill-me on those, then let's start creating small prototypes so that we can check the UNVERIFIED parts. I also checked the proposed database schema and it is satisfactory. should we use json schema to represent this for JSONL?"
+  - (dialog answer) "quick idea: can we use use uv to vendor the dependencies of the project (eg: commit them into git) so that they don't need to download it, hence we can use 3rd party deps in the code? if that isn't feasible what would be the second best option?"
+  - (dialog answer) "Vendor fastjsonschema, validate at runtime (Recommended)"
+  - (dialog answer) "Count matched tool calls; 1st allowed, 2nd denied (Recommended)"
+  - (dialog answer) "Typed phrase, verified, one-time (Recommended)"
+  - (dialog answer) "Prompt nudge + end-of-turn check (Recommended)"
+  - (dialog answer) "Fail open, but loud (Recommended)"
+  - (dialog answer) "I think 1 will be OK, if we can implement it within claude code, but we need to check. if not would a small TUI that can be called by hand work? trail code for example has a `trail` command"
+  - (dialog answer) "I run the automatic ones, you run the dialog ones (Recommended)"
+- **What I did:** I collected the open questions from the research files and asked the undecided ones one at a time. I tested vendoring in the scratchpad: jsonschema pulls in a compiled binary, fastjsonschema is pure Python. I wrote a throwaway probe plugin (logging hooks and a stdlib MCP server) and ran it three times with non-interactive `claude -p` (Haiku model) in a scratch git project, plus a git union-merge test and a Python 3.9 test of the validator. I found that fastjsonschema 2.22.3 fails on Python 3.9 and 2.21.2 works. I wrote the results, a checklist of interactive checks for the person, and the new decisions.
+- **Files changed:** prototypes/probe/ (plugin.json, hooks/hooks.json, .mcp.json, probe.py, server.py, README.md), docs/research/prototype-results.md, docs/research/ideas-vs-requirements.md.
+- **Where it stands:** waiting for them. The automatic checks are done; seven interactive checks need a person at the keyboard. The dialog mechanism for doubtful facts is not decided until then. No MVP plan yet, nothing in solution/, nothing committed.

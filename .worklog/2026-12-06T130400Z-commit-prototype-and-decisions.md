@@ -1,0 +1,4 @@
+- **Their words:** "commit these now, then i'll do the interactive checks"
+- **What I did:** I removed the Python cache folder the 3.9 compile test had left in the probe, added `__pycache__/` and `.probe/` to .gitignore, and committed the probe prototype, the prototype results, the updated decisions file, the work log entries and the one Trail learning I wrote. I left out files I did not create: the change to .claude/settings.json and the rest of .trail/.
+- **Files changed:** .gitignore; one commit on main with the files above.
+- **Where it stands:** waiting for them: the seven interactive checks in prototypes/probe/README.md. Not pushed.

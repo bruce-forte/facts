@@ -1,0 +1,5 @@
+{
+  "name": "probe",
+  "version": "0.0.1",
+  "description": "Throwaway probe: logs what Claude Code sends to hooks and to a stdio MCP server."
+}
