@@ -1,0 +1,216 @@
+# Design of the `facts` plugin
+
+The design as it stands on 2026-12-06, with every later amendment folded in. Read this before building. It says what was decided, not why; the reasons and the evidence are in [research/ideas-vs-requirements.md](./research/ideas-vs-requirements.md) and the files it links. The build order is in [ROADMAP.md](./ROADMAP.md). If this file and a research file disagree, this file is the newer one.
+
+Nothing here is built yet. Parts marked "verified" were checked in a running Claude Code 2.1.337 on Linux ([research/prototype-results.md](./research/prototype-results.md)); the rest is design.
+
+## What it is
+
+A Claude Code plugin that keeps a project's facts: decisions, rules and lessons, each with who said it, when and why. It brings a fact back only where it applies, ends it when its condition is met, notices when the code it refers to moved, and blocks an action when a rule has been broken twice.
+
+Constraints:
+
+- Interactive sessions only. Dialogs may be relied on.
+- Linux and macOS. Python 3, written for 3.9, standard library plus vendored pure-Python packages. No compiled code, no install step.
+- No network calls.
+- Nothing that holds a secret is ever written to disk.
+- The plugin writes only inside `.facts/` in the user's project. It never touches `CLAUDE.md` or `.claude/`.
+
+## Parts
+
+```
+hook event -> run.sh -> dispatcher -> strategies -> inject context, or deny
+Claude -> MCP server (remember, list, forget, review) -> gate -> store
+store: one write function -> secret check -> schema check -> .facts/
+```
+
+- **Launcher** (`run.sh`): finds `python3`; if it is missing or the dispatcher crashes, exits 0 and shows one warning per session.
+- **Dispatcher**: one program for all hook events. Routing is by event, tool and path, with no model call.
+- **Strategies**: one per fact kind, four operations: `admit(candidate)` gives active, pending, ask or refuse; `match(event, facts)` gives the facts relevant to an event; `render(facts, budget)` gives the text to inject; `enforce(event, facts)` gives allow or deny with a reason. The MVP ships `RulesStrategy` for the kinds decision, rule and lesson. Guidelines and ontologies are later strategies and must need no change to the dispatcher or the store.
+- **MCP server**: stdio, standard library, started from the plugin folder, `alwaysLoad`. Guidance for Claude sits in its `instructions` string (verified: it reaches Claude even when tools are deferred). It must answer unknown methods with an error; Claude Code sends `server/discover` before `initialize` (verified).
+- **Store**: an append-only JSONL event log. Current facts are a fold of the log.
+
+## Files in the user's project
+
+```
+.facts/
+  events.jsonl       the log; committed
+  FACTS.md           generated: current facts, one line each, grouped by scope; committed
+  .gitattributes     events.jsonl merge=union   (verified: merge and rebase keep both sides)
+  .gitignore         local/
+  local/             this checkout only: prompts of the session, failure evidence,
+                     pending facts, declined facts, per-session recall state, error log
+```
+
+Session data in `local/` is deleted at session end and again at the next session start. Pending and declined facts stay.
+
+## Events
+
+One JSON object per line. The format is defined in `events.schema.json` (JSON Schema draft-07), which is the source of truth, and every event is validated against it by the vendored `fastjsonschema` 2.21.2 before it is written. (2.22.3 does not run on Python 3.9.)
+
+This merges two proposals from the research: the field set of the SQL sketch in `fact-storage-and-ontologies.md`, which the owner approved, and the event names from `trail-code-lessons.md`.
+
+Every event:
+
+| Field | Meaning |
+| :- | :- |
+| `v` | format version, `1` |
+| `id` | event id, random, never a counter |
+| `type` | see below |
+| `fact` | id of the fact the event is about, stable across revisions |
+| `ts` | UTC time to the second |
+| `session` | session id from the hook input |
+| `author` | `git config user.name`, else the OS user name; never an email |
+| `branch` | current git branch |
+| `source` | `user-quote`, `evidence` or `inferred` |
+
+All of these are set by plugin code, never by Claude.
+
+| `type` | Extra fields | Meaning |
+| :- | :- | :- |
+| `fact.added` | full fact, see below; optional `supersedes` | a new fact, or the replacement of an old one |
+| `fact.confirmed` | `text` if edited | a pending fact was accepted in the form |
+| `fact.retired` | `reason` | ended by a person |
+| `fact.expired` | `reason` (the condition that was met) | ended by its lifetime |
+| `fact.violated` | `tool`, `matched` | a tool call hit the rule's matcher |
+| `fact.promoted` | | the rule now denies |
+| `fact.allowed_once` | | the person typed the allow phrase |
+| `fact.stale` / `fact.unstale` | `reason` | an anchor is gone, or was restored |
+| `fact.anchor_moved` | `from`, `to` | a rename was followed |
+| `lesson.evidence` | `check`, `failed`, `passed` | a check failed and later passed |
+
+The fact carried by `fact.added`:
+
+| Field | Meaning |
+| :- | :- |
+| `kind` | `decision`, `rule` or `lesson` |
+| `text` | one sentence, at most 200 characters |
+| `quote` | the user's words, verbatim, for `user-quote` facts |
+| `reason` | the why |
+| `lifetime` | see "Lifetime" |
+| `matchers` | `paths`, `commands`, `keywords`, `forbid`; see "Matchers" |
+| `always` | true for the always-on list |
+| `enforcement` | `remind` or `block` |
+| `anchors` | list of `{path, symbol?, hash, commit}` |
+| `evidence` | ids of `lesson.evidence` events, for lessons |
+| `tier` | `active` or `pending` |
+
+A fact is current when it has a `fact.added` (and, if pending, a `fact.confirmed`), and no `fact.retired`, no `fact.expired`, and no later `fact.added` that supersedes it. Violations are counted from `fact.violated` events.
+
+## `remember`
+
+Claude supplies: `text`, `kind`, `quote`, `reason` (optional), `lifetime`, `matchers`, `always`, `supersedes`, `anchors`, `evidence`. Everything else is set by code.
+
+The tool answers with one of: saved (and the one-line notice to show), look-alikes found (say duplicate, replacement or separate), refused with a hint, or the result of the form.
+
+A PreToolUse hook answers `allow` for the plugin's own tools. Without it every call stops at a permission prompt in default permission mode (verified).
+
+## The gate: keeping non-facts out
+
+The gate's purpose is that nothing is stored that the user did not say or that did not happen.
+
+1. **What the person typed.** One shared function, used by every hook. From the UserPromptSubmit `prompt` it removes system and hook wrappers and `<pasted_content id="...">` blocks (verified wrapper), and it ignores prompts that begin with a tag such as `<task-notification>` (verified: the hook fires for those) and payloads that carry an `agent_id` (verified field). When unsure, the text was not typed.
+2. **Quote check.** Both sides are normalised (Unicode NFC, straight quotes, collapsed whitespace). The quote must be found in the typed text of this session, be a few words long, and share a content word with the fact text.
+3. **Clear or doubtful.** Clear means: the quote verifies, and it contains a directive word (always, never, must, don't, we use, from now on) and shares a content word with the fact. Everything else is doubtful.
+4. **Tiers.** A clear fact is active at once, with a one-line notice and an undo. A doubtful fact opens the form.
+5. **Lessons.** A lesson is active when it cites `lesson.evidence` events the hooks recorded: the same check, by command name, failed and then passed, with an edit or a command change in between, inside a bounded window. Permission denials and look-only commands do not count. Without evidence, the form.
+6. **Subagents.** Nothing is captured from a subagent. `remember` from a subagent gives a pending fact at best.
+7. **Stored form.** One sentence; a reason present or asked for; not a duplicate; has a matcher or is always-on, otherwise refused with a hint. At most 10 always-on facts.
+
+## The form
+
+A doubtful fact is confirmed with an MCP elicitation form opened by the server (verified: fields are editable and the answer goes straight to the server). Fields: the fact text, editable, and a lifetime choice.
+
+- Accept: saved with the edited text.
+- Decline: not saved, and not offered again.
+- Escape: later. The fact goes to the pending list. (Assumed to return `cancel`; a person has not tried it.)
+
+At most three unsolicited forms per session; after that doubtful facts go straight to pending. Forms the user asks for do not count. A "yes" is bound to a hash of the exact text shown.
+
+`/facts:review` walks pending and stale facts with the same form.
+
+## Capture
+
+- UserPromptSubmit spots decision wording in typed text and adds a nudge to call `remember`.
+- Stop checks once per turn: nudged and no call, one reminder (verified: Stop context continues the turn).
+- After a fail-then-pass, a nudge to record a lesson.
+
+## Recall
+
+Facts reach Claude through hooks only. Injected text is written as statements about the project, not as commands.
+
+| When | What | Limit |
+| :- | :- | :- |
+| SessionStart, and again with `source: compact` (verified) | always-on facts, one line each | 10 |
+| UserPromptSubmit | facts matching the typed text | 2 |
+| PreToolUse | facts matching the path or command | 2 |
+
+Each fact once per session; the record resets on compaction. Deny rules are outside the budget. Ranking: matcher hit +4, title or keyword word +3, body word +1, minimum 3; ties go to hard rules, then to newer facts.
+
+Context added on PreToolUse arrives with the tool result, too late to change that call (verified). Only a deny changes the current call.
+
+## Matchers
+
+Written by Claude in `remember`, validated by the plugin: relative, no `..`, a path glob must match a tracked file; at most 10 entries of 300 characters.
+
+- `paths`: globs on the file a tool touches.
+- `commands`: prefix or pattern on a Bash command.
+- `keywords`: words in the typed prompt.
+- `forbid`: a text pattern in written content.
+
+Only `paths`, `commands` and `forbid` can count a violation or back a deny. Word similarity may remind, never block.
+
+## Blocking
+
+A violation is a tool call that hits a rule's matcher. First: the call goes through, a reminder is added, `fact.violated` is written. Second, in any session: `fact.promoted`, and this and later matching calls are denied (verified: a deny holds in bypass-permissions mode). A rule can be marked `block` from the start.
+
+The deny reason says: what was stopped, the rule, who added it, when and why, the usual alternative, and how to lift it. To lift it once, the person types `allow <fact id>`; the UserPromptSubmit hook sees the typed text and grants one pass for the next matching call. A lasting change means retiring or editing the rule.
+
+## Lifetime
+
+Each fact has one:
+
+- `permanent`
+- `session`: ended at the next session start
+- `until-date`
+- `until-branch-merged` or `until-branch-deleted` (local git only)
+- `until-path-gone` or `until-text-gone`
+- `ask`: a condition the plugin cannot check; it becomes a question at session start
+
+A temporary word in the quote (today, for now, until, waiting on, and similar) forces a lifetime other than permanent. A temporary marker with no stated end gives `session`. If the user repeats a session-only fact in a later session, it is offered for promotion.
+
+A sweep at SessionStart ends facts whose condition is met and says so in one line.
+
+## Staleness
+
+Only declared anchors are judged, never names in the fact's text.
+
+- Unambiguous git rename: the anchor is updated, with a notice.
+- Path gone after rename-follow fails, or the symbol no longer appears: the fact is flagged stale, recalled with a warning, and the form offers update, retire or keep.
+- Content changed: a soft note on recall, no form.
+
+Checked in the SessionStart sweep and before a fact is shown.
+
+## Replacing a fact
+
+`remember` returns look-alikes: same scope, similar words. Replacement is by id only. With the user's verified quote it is automatic, with a notice and an undo; when it is Claude's inference, the form. Exact duplicates are dropped. A pending or inferred fact never replaces an active one without confirmation. Old versions stay in the log.
+
+## Secrets
+
+The check lives in the one function that writes any file. It looks for exact values from the project's `.env*` files and from the environment, known key shapes, and long random strings; hashes, ids and paths are exempt. On a hit the write is refused and Claude is told to restate the fact without the value. A prompt that fails the check is kept as a hash only, so quotes from it cannot verify. Never log the environment or full tool output.
+
+Our own patterns, written from scratch. No code or tables are copied from Trail; the README credits it.
+
+## User commands
+
+`/facts:review`, and plain language through the MCP tools ("forget the pnpm rule", "what do you know about tests?"). The readable list is `.facts/FACTS.md`.
+
+## Signals from Claude Code (verified)
+
+- `CLAUDE_PROJECT_DIR`, `CLAUDE_PLUGIN_ROOT` and `CLAUDE_CODE_SESSION_ID` are in the hook environment.
+- `CLAUDE_CODE_SESSION_ATTENDED` is `1` with a person present and `0` under `claude -p`.
+- `CLAUDE_CODE_MESSAGING_TOKEN` is in the hook environment and is a credential.
+- PostToolUseFailure carries `error` with the exit code and stderr.
+- MCP tool names are `mcp__plugin_<plugin>_<server>__<tool>`.
+
+A working example of the hook wiring, the outputs and a standard-library MCP server with an elicitation form is in [`prototypes/probe/`](../prototypes/probe/).

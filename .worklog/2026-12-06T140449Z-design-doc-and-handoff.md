@@ -1,0 +1,6 @@
+- **Their words:**
+  - "I've read the ROADMAP and it looks ok. What do we need for a /handoff ? I'd like to start implementing from a clean session as we're already at 39% context. I'd like to do each milestone from a fresh context."
+  - (dialog answer) "Yes, write docs/DESIGN.md now (Recommended)"
+- **What I did:** I read the handoff skill and told them I cannot start it myself, and that it saves to a temporary folder while they had said handoffs go in docs/HANDOFF.md. I listed what a fresh session needs and what was missing. I wrote docs/DESIGN.md, one file with the current design and the amendments folded in, and docs/HANDOFF.md for the session that builds milestone M0. While writing the design file I added three event types and one lifetime kind that no earlier decision had named; I said so in the handoff and to them. I ran ./check: two expected FAILs, no secret hits. The roadmap and earlier work log entries were already committed when I looked; I did not commit them.
+- **Files changed:** docs/DESIGN.md (new), docs/HANDOFF.md.
+- **Where it stands:** waiting for them: review of the two files and a commit, then a fresh session for M0. Nothing is built.
