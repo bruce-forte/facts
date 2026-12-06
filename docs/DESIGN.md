@@ -2,7 +2,7 @@
 
 The design as it stands on 2026-12-06, with every later amendment folded in. Read this before building. It says what was decided, not why; the reasons and the evidence are in [research/ideas-vs-requirements.md](./research/ideas-vs-requirements.md) and the files it links. The build order is in [ROADMAP.md](./ROADMAP.md). If this file and a research file disagree, this file is the newer one.
 
-Milestone M0 is built: the launcher, the empty dispatcher, the store, the event schema and the secret check. The rest is not. Parts marked "verified" were checked in a running Claude Code 2.1.337 on Linux ([research/prototype-results.md](./research/prototype-results.md)); the rest is design.
+Milestones M0 and M1 are built: the launcher, the dispatcher, the store, the event schema, the secret check, the MCP server with `remember`, `list` and `forget`, the quote check, and recall. The rest is not. Parts marked "verified" were checked in a running Claude Code 2.1.337 on Linux ([research/prototype-results.md](./research/prototype-results.md)); the rest is design.
 
 ## What it is
 
@@ -28,7 +28,7 @@ store: one write function -> secret check -> schema check -> .facts/
 - **One warning per session.** The warning is a `systemMessage` in the hook answer. If `python3` is missing or cannot run the program, the launcher has nowhere to note that it warned, so it warns at SessionStart only. If the dispatcher crashes, it writes the error to `local/errors.log` and warns once, remembered in the session's folder under `local/`; if it cannot write that either, it falls back to SessionStart only.
 - **Dispatcher**: one program for all hook events. Routing is by event, tool and path, with no model call.
 - **Strategies**: one per fact kind, four operations: `admit(candidate)` gives active, pending, ask or refuse; `match(event, facts)` gives the facts relevant to an event; `render(facts, budget)` gives the text to inject; `enforce(event, facts)` gives allow or deny with a reason. The MVP ships `RulesStrategy` for the kinds decision, rule and lesson. Guidelines and ontologies are later strategies and must need no change to the dispatcher or the store.
-- **MCP server**: stdio, standard library, started from the plugin folder, `alwaysLoad`. Guidance for Claude sits in its `instructions` string (verified: it reaches Claude even when tools are deferred). It must answer unknown methods with an error; Claude Code sends `server/discover` before `initialize` (verified).
+- **MCP server**: stdio, standard library, started through the launcher (`run.sh mcp-server`, so with the same `python3 -I -B`), `alwaysLoad`. Without `python3` it does not start, and the SessionStart warning has said why. Guidance for Claude sits in its `instructions` string (verified: it reaches Claude even when tools are deferred). It must answer unknown methods with an error; Claude Code sends `server/discover` before `initialize` (verified).
 - **Store**: an append-only JSONL event log. Current facts are a fold of the log.
 
 ## Files in the user's project
@@ -44,7 +44,9 @@ store: one write function -> secret check -> schema check -> .facts/
     session/<id>/    prompts of the session, failure evidence, recall state
 ```
 
-Session data in `local/session/` is deleted at session end, and at the next session start for every session but the current one (a resumed or compacted session keeps its own). Pending and declined facts stay. `.facts/` is created by the first write, not before.
+Session data in `local/session/` is deleted at session end, and at the next session start for every session but the current one (a resumed or compacted session keeps its own). Pending and declined facts stay.
+
+`.facts/` is created by the first write, not before. The first write is usually the typed text of the first prompt, which is local data. So that a project is not marked by a session in which nothing was remembered: while `.facts/` holds only local data its `.gitignore` is `*` and git does not see the folder; the first shared file (the log) rewrites it to `local/` and adds `.gitattributes`; and at session end a `.facts/` with no log and no file under `local/` is removed.
 
 ## Events
 
@@ -107,17 +109,21 @@ The tool answers with one of: saved (and the one-line notice to show), look-alik
 
 A PreToolUse hook answers `allow` for the plugin's own tools. Without it every call stops at a permission prompt in default permission mode (verified).
 
+**Which session a call belongs to.** The server is one process for the whole run of Claude Code and is not told the session id, which changes on `/clear`. The same PreToolUse hook therefore leaves a note in the session's folder, named by a hash of the call's arguments, with the session id and whether the call came from a subagent. The server computes the same hash and reads the note (verified: the arguments arrive unchanged). With no note and exactly one live session in the checkout, that session is taken; otherwise the session is unknown and no quote verifies.
+
+Built in M1: `text`, `kind`, `quote`, `reason`, `matchers` (`paths`, `commands`, `keywords`) and `always`. Every M1 fact is permanent. `list` takes optional words to narrow by; `forget` takes a fact id and writes `fact.retired` with source `inferred`.
+
 ## The gate: keeping non-facts out
 
 The gate's purpose is that nothing is stored that the user did not say or that did not happen.
 
 1. **What the person typed.** One shared function, used by every hook. From the UserPromptSubmit `prompt` it removes system and hook wrappers and `<pasted_content id="...">` blocks (verified wrapper), and it ignores prompts that begin with a tag such as `<task-notification>` (verified: the hook fires for those) and payloads that carry an `agent_id` (verified field). When unsure, the text was not typed.
-2. **Quote check.** Both sides are normalised (Unicode NFC, straight quotes, collapsed whitespace). The quote must be found in the typed text of this session, be a few words long, and share a content word with the fact text.
-3. **Clear or doubtful.** Clear means: the quote verifies, and it contains a directive word (always, never, must, don't, we use, from now on) and shares a content word with the fact. Everything else is doubtful.
-4. **Tiers.** A clear fact is active at once, with a one-line notice and an undo. A doubtful fact opens the form.
+2. **Quote check.** Both sides are normalised (Unicode NFC, straight quotes, backticks dropped, collapsed whitespace, case ignored). The quote must be found in the typed text of this session, be at least three words long, and share a content word with the fact text.
+3. **Clear or doubtful.** Clear means: the quote verifies, and it contains a directive word (always, never, must, don't, do not, we use, from now on, remember) and shares a content word with the fact. Everything else is doubtful.
+4. **Tiers.** A clear fact is active at once, with a one-line notice and an undo. A doubtful fact opens the form. Until the form is built (M2) a doubtful fact is refused with a hint, and until lifetimes are built (M3) so is a quote with a temporary word.
 5. **Lessons.** A lesson is active when it cites `lesson.evidence` events the hooks recorded: the same check, by command name, failed and then passed, with an edit or a command change in between, inside a bounded window. Permission denials and look-only commands do not count. Without evidence, the form.
 6. **Subagents.** Nothing is captured from a subagent. `remember` from a subagent gives a pending fact at best.
-7. **Stored form.** One sentence; a reason present or asked for; not a duplicate; has a matcher or is always-on, otherwise refused with a hint. At most 10 always-on facts.
+7. **Stored form.** One sentence; a reason present or asked for; not a duplicate; has a matcher or is always-on, otherwise refused with a hint. At most 10 always-on facts. If the quote names a folder or file of the project with a slash (`api/`), the fact must carry a `paths` matcher, otherwise it is refused with a hint: without this a folder rule was saved with keywords only and came up everywhere (seen in a live run).
 
 ## The form
 
@@ -147,7 +153,9 @@ Facts reach Claude through hooks only. Injected text is written as statements ab
 | UserPromptSubmit | facts matching the typed text | 2 |
 | PreToolUse | facts matching the path or command | 2 |
 
-Each fact once per session; the record resets on compaction. Deny rules are outside the budget. Ranking: matcher hit +4, title or keyword word +3, body word +1, minimum 3; ties go to hard rules, then to newer facts.
+Each fact once per session; the record resets at every SessionStart except `source: resume` (after a start, a clear or a compaction the earlier text is no longer in front of Claude). A subagent has its own record, so what it was shown is still shown to the main conversation. Deny rules are outside the budget. Ranking: matcher hit +4, title or keyword word +3, body word +1, minimum 3; ties go to hard rules, then to newer facts.
+
+What counts as a hit: on a prompt, a path named in the typed text that falls under a `paths` glob is a matcher hit, each `keywords` entry found is +3, and so is the name of a `commands` entry ("add it with npm"); words the typed text shares with the fact's sentence are +1 each. On a tool call, the file a file tool touches (Read, Edit, Write, MultiEdit, NotebookEdit, Grep, Glob) or a path in a Bash command under a `paths` glob, and a Bash command that starts with a `commands` entry, are matcher hits; `keywords` found in a Bash command are +3. Words of the same stem count as the same word (`install`, `installing`).
 
 Context added on PreToolUse arrives with the tool result, too late to change that call (verified). Only a deny changes the current call.
 
@@ -155,8 +163,8 @@ Context added on PreToolUse arrives with the tool result, too late to change tha
 
 Written by Claude in `remember`, validated by the plugin: relative, no `..`, a path glob must match a tracked file; at most 10 entries of 300 characters.
 
-- `paths`: globs on the file a tool touches.
-- `commands`: prefix or pattern on a Bash command.
+- `paths`: globs on the file a tool touches. `api/` and `api` cover the folder; `api/*.ts` and `src/**/*.sql` are globs from the top of the project; a name without a slash (`*.sql`) matches at any depth.
+- `commands`: prefix or pattern on a Bash command. `npm` matches every command of a shell line that starts with it (`cd web && npm ci`, `CI=1 npm test`), not `pnpm`; an entry with `*` is a glob over one command.
 - `keywords`: words in the typed prompt.
 - `forbid`: a text pattern in written content.
 
@@ -199,7 +207,7 @@ Checked in the SessionStart sweep and before a fact is shown.
 
 ## Secrets
 
-The check lives in the one function that writes any file. It looks for exact values from the `.env*` files at the top of the project and from the environment, known key shapes, and long random strings; hashes, ids and paths are exempt. From the environment only variables with a secret-sounding name count (key, token, secret, password and the like), and from env files also values that look random: ordinary settings such as a port or `production` must not make every fact that mentions them unsaveable. On a hit the write is refused and Claude is told to restate the fact without the value. A prompt that fails the check is kept as a hash only, so quotes from it cannot verify. Never log the environment or full tool output.
+The check lives in the one function that writes any file. It looks for exact values from the `.env*` files at the top of the project and from the environment, known key shapes, and long random strings; hashes, ids and paths are exempt. From the environment only variables with a secret-sounding name count (key, token, secret, password and the like; a variable whose name ends in `SESSION_ID` or `SESSION_IDS` is an id, not a secret), and from env files also values that look random: ordinary settings such as a port or `production` must not make every fact that mentions them unsaveable. On a hit the write is refused and Claude is told to restate the fact without the value. A prompt that fails the check is kept as a hash only, so quotes from it cannot verify. Never log the environment or full tool output.
 
 Our own patterns, written from scratch. No code or tables are copied from Trail; the README credits it.
 

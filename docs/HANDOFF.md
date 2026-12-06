@@ -1,21 +1,21 @@
 # Handoff
 
-Updated 2026-12-06, at the end of the M0 session. M0 is finished and committed. Each milestone is built in a fresh session; the session that finishes a milestone rewrites the "State" and "Notes from the last session" sections of this file.
+Updated 2026-12-06, at the end of the M1 session. M1 is built and not committed; the owner has not run its demo yet. Each milestone is built in a fresh session; the session that finishes a milestone rewrites the "State" and "Notes from the last session" sections of this file.
 
 ## State
 
-- **Next: milestone M1** in [ROADMAP.md](./ROADMAP.md).
-- Built: M0. `solution/` has the launcher (`run.sh`), the dispatcher (receives seven hook events, does nothing but tidy session data and rebuild `FACTS.md` at SessionStart), the store, the event schema, the secret check, `FACTS.md` rendering and the vendored validator. 55 tests pass on Python 3.14 and 3.9.
-- The M0 demo passed: the owner ran every step of [PLAYBOOK.md](./PLAYBOOK.md), section M0, on 2026-12-06 and reported that it works, the warning without `python3` included.
+- **Next: the owner runs [PLAYBOOK.md](./PLAYBOOK.md), section M1, and commits. Then milestone M2** in [ROADMAP.md](./ROADMAP.md).
+- Built: M0 and M1. On top of M0, `solution/` now has the MCP server (`remember`, `list`, `forget`), `typed.py`, `gate.py`, `recall.py`, `lifetime.py` (only the temporary-word list), `strategies/` with `RulesStrategy`, and the dispatcher routes SessionStart, UserPromptSubmit, PreToolUse and SessionEnd. 125 tests pass on Python 3.14 and 3.9.
+- M1 was tried by Claude with `claude -p` (Haiku) in a scratch git project, with the flags of `try-plugin`: session A saved both demo sentences; in later sessions Claude answered `pnpm add lodash` with who and when, got the `api/` rule for work in `api/`, and got nothing about it for an edit in `web/`. A person has not run the playbook steps.
 - `./check`: no FAIL.
-- M0 is committed on `main`, not pushed. `.trail/hook.cjs` was already modified before the M0 session and was left out of the commits.
+- Nothing of M1 is committed. `.trail/hook.cjs` is not part of this work.
 
 ## Read first, in this order
 
 1. [INSTRUCTIONS.md](./INSTRUCTIONS.md): the challenge and its acceptance rows.
 2. [DESIGN.md](./DESIGN.md): the design as it stands. Build from this.
 3. [ROADMAP.md](./ROADMAP.md): your milestone, its demo, and the rules that hold in every milestone.
-4. `solution/facts/store.py` and `solution/facts/dispatcher.py`: what M0 built; M1 plugs into both.
+4. `solution/facts/dispatcher.py`, `server.py`, `gate.py` and `recall.py`: where M2 plugs in. `store.py` is the only writer.
 5. [`prototypes/probe/`](../prototypes/probe/): working hook wiring, hook outputs and a standard-library MCP server with an elicitation form. Copy the mechanics, not the logging.
 
 Read the research files in `docs/research/` only when you need the reason behind a decision or a platform detail. `ideas-vs-requirements.md` is the index; `prototype-results.md` lists what was verified and what was not.
@@ -42,12 +42,18 @@ Read the research files in `docs/research/` only when you need the reason behind
 - Tests that need a key-shaped string build it at run time from pieces (`tests/helper.py`), so `./check` finds nothing.
 - `solution/facts/secrets.py` has the name of a standard-library module. It is safe only while `solution/facts/` itself is never on `sys.path`; the launcher's `-I` flag and the package imports see to that. Never run a file in that folder with plain `python3 file.py`.
 - Start hooks with `sh run.sh`, not `run.sh`: an install can lose the executable bit.
+- A `claude -p` run started from inside a Claude Code session has `CLAUDE_CODE_LAUNCHED_BY_SESSION_IDS` in its environment. Its value is a session id, which every event carries, so the secret check refused every fact until names ending in `SESSION_ID(S)` were exempted. If a live run refuses everything with "a value from this project's env files or environment", look for a variable of this sort first.
+- The MCP server lives through `/clear`, and is never told the session id. It learns it from the note the PreToolUse hook leaves for each call (`gate.note_call`, `gate.find_call`). Any new tool gets this for free as long as its name starts with `mcp__plugin_facts_`.
+- A trial with `claude -p` needs `< /dev/null`, or it waits three seconds for stdin and prints a warning.
+- Haiku rewords the notice line and picks weaker matchers than the main models. Good for finding holes (the named-folder check came from it), not for judging wording.
 
 ## Not verified yet
 
+- The M1 playbook steps in an interactive session, by a person. In particular: that the `remember` call shows no permission prompt in default mode with the real tool name, and how the notice reads on screen.
 - What Escape returns from the elicitation form in an interactive session (assumed `cancel`). Milestone M2 checks it first.
 - The hooks running under Python 3.9 inside Claude Code.
 - Anything on macOS.
+- Hook latency. Every hook starts Python and reads the log; UserPromptSubmit also lists the env files.
 - No deadline is recorded. Ask the owner if the order of milestones depends on it.
 
 ## Suggested skills
@@ -58,28 +64,32 @@ Read the research files in `docs/research/` only when you need the reason behind
 
 ## Notes from the last session
 
-Decisions the owner made in the M0 session (2026-12-06):
+The M1 session (2026-12-06) asked the owner nothing: the design answered every question that came up. These choices were made while building and are written into `DESIGN.md`; the owner has not confirmed them one by one:
 
-- Runtime is Python, as `DESIGN.md` says. The older Trail learning that said shell and awk only was out of date and has been replaced. `make` is the front door for development tasks.
-- Marketplace owner name: Bruce Forte.
-- The four schema additions (`fact.promoted`, `fact.allowed_once`, `fact.unstale`, lifetime `ask`) are approved.
-- `source` stays on every event and gets a fourth value, `system`, for events the plugin makes by itself.
+- **Temporary remarks are refused in M1.** A quote with a word such as "for now" or "until" is not saved at all until M3 builds lifetimes, and every M1 fact is permanent. `remember` does not take a `lifetime` yet. This follows the standing rule that a temporary remark must not become a durable fact.
+- **"remember" and "do not" are directive words**, next to the six in the design. Without it "remember that we deploy from main" would be refused until M2.
+- **A folder the person named must be a `paths` matcher.** In the first live run the `api/` rule was saved with keywords only.
+- **`.facts/` is invisible until it holds a fact, and is removed at session end if it holds none.** Storing typed text made the folder appear in every project on the first prompt.
+- **The seen-record resets at every SessionStart but `resume`**, not only on compaction, and a subagent has its own record.
+- **Quote comparison ignores case and backticks.**
+- **Recall on a prompt** also counts a path named in the typed text (matcher hit) and the name of a `commands` entry (+3).
+- `forget` writes `fact.retired` with source `inferred`. M2 or M4 may want it to carry the user's quote.
 
-Changes to `DESIGN.md` made while building, not put to the owner one by one:
+Open points for the owner:
 
-- `FACTS.md` also merges by union, and is rebuilt at SessionStart. Reason: it is committed and generated, so two branches that both add facts would conflict in it, which the design forbids for the log.
-- `lifetime` is an object `{type, value?}`; `lesson.evidence` has no `fact` id; `fact.confirmed` may carry a changed `lifetime`; an anchor's `commit` is optional.
-- Retiring a replacement brings the replaced fact back. M4 should confirm this is the undo the owner wants, and decide what happens when a replacement expires (now: the old fact stays replaced).
-- The secret check takes environment values only from variables with a secret-sounding name, and skips ordinary env-file values (ports, plain words, paths). Otherwise a fact that says "production" could not be saved in a project whose env file has that value.
-- One warning per session is done without state when `python3` is missing: the launcher warns at SessionStart only.
+- **Two sessions at once in one checkout.** SessionStart deletes the session data of every other session (an M0 decision). A second Claude Code window on the same project therefore wipes the first one's typed text, and its later `remember` calls are refused for earlier prompts. A fix would be to delete only session folders older than a day or so.
+- Context from PreToolUse arrives with the tool result. A folder rule that first comes up on an Edit is seen after that edit. Reading usually comes first, and a path named in the request brings the rule up before any tool runs; M6 is what stops a wrong call.
 
-For M1:
+For M2:
 
-- Start with `server.py`: the probe's `server.py` has the MCP mechanics. Then `typed.py`, `gate.py`, `recall.py`, and `strategies/` with `RulesStrategy`, as the roadmap lays out.
-- M1's demo needs two sessions in a row on the same project; write it into the playbook as section M1 with the exact sentences from the roadmap.
-- A doubtful fact is refused with a hint in M1; the form comes in M2.
+- `gate.admit` returns `active`, `duplicate` or `refuse`. M2 adds `ask` and `pending`: the doubtful branches are the "passing remark" refusal and a quote that does not verify (that one stays refused). The server must then keep reading stdin while a form is open; the probe's `elicit()` shows how.
+- The capture nudge belongs in `dispatcher.handle` under UserPromptSubmit, next to `gate.save_prompt`; `gate.is_directive` already spots the wording. Stop is routed nowhere yet.
+- `/facts:review` needs `skills/review/SKILL.md` and a `review` tool.
+- The one-sentence check and the reason check are not built; the exact-duplicate check is.
+- `lifetime.py` holds only `TEMPORARY`; M3 builds the rest and lifts the M1 refusal.
+
+Kept from the M0 session, still true:
 
 - `Store.append(type, fact=..., session=..., source=..., **fields)` is the only way to add an event; `Store.write_local` and `Store.session_file` are for everything under `local/`. Both raise `secrets.SecretRefused` (reasons, never the value) and `append` raises `InvalidEvent`.
-- `dispatcher.handle(event, payload, store)` is where routing goes; return the hook answer as a dict.
-- The MCP server must be started the same way as the dispatcher: `python3 -I -B`, and it needs the same answer to a missing `python3`.
-- `strategies/` does not exist yet; M0 had nothing for it to do.
+- Retiring a replacement brings the replaced fact back. M4 should confirm this is the undo the owner wants, and decide what happens when a replacement expires (now: the old fact stays replaced).
+- Runtime is Python; marketplace owner name is Bruce Forte; `source` has the fourth value `system`.

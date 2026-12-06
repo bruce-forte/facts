@@ -6,7 +6,13 @@ It is an entry for the "Never say it twice" challenge. The brief is in [docs/INS
 
 ## Status
 
-Work in progress. Built so far (milestone M0): the skeleton and the safety rails. The plugin loads, receives every hook event and does nothing with it yet. The store, the event format and the secret check exist and are tested, but nothing calls them in a session, so **the plugin does not remember anything yet**. Remembering and recall come with milestone M1.
+Work in progress. Built so far (milestones M0 and M1):
+
+- **Remembering.** When you state a lasting rule or decision in your own words ("we use pnpm, never npm"), Claude saves it through the plugin's `remember` tool and shows a one-line notice with an undo. The plugin checks the quote against what you typed in the session: words you did not type, pasted text and anything a subagent says are refused.
+- **Bringing back.** In a later session the fact returns by itself, with who said it, when and why: always-on facts at session start, the others when your request, a file or a command matches. A rule about `api/` comes up when work touches `api/` and nowhere else. Each fact is shown once per session, at most two per event.
+- **Asking.** "What do you know about tests?" and "forget the pnpm rule" work in plain language. The list for people is `.facts/FACTS.md`.
+
+Not built yet: a form for doubtful remarks (now they are refused), rules that end by themselves (a remark with "for now" or "until" is not saved yet), replacing a fact, lessons from failures, blocking, and noticing that code moved.
 
 ## Install
 
@@ -34,9 +40,9 @@ Only inside `.facts/` at the top of your project. It never touches `CLAUDE.md`, 
 | `.facts/FACTS.md` | the current facts, one line each, for people. Generated from the log; do not edit. | commit it |
 | `.facts/.gitattributes` | makes the two files above merge by union, so two branches that both add facts do not conflict | commit it |
 | `.facts/.gitignore` | ignores `local/` | commit it |
-| `.facts/local/` | this checkout only: per-session data (deleted at session end and at the next start) and `errors.log` | ignored |
+| `.facts/local/` | this checkout only: `errors.log`, and per-session data in `session/<id>/` (what you typed in the session, which facts were already shown), deleted at session end and at the next start | ignored |
 
-Until the first fact is saved or the first error is logged, `.facts/` is not created.
+What you type is kept for the length of the session only, so that a quote can be checked against it. Until the first fact is saved, git does not see `.facts/` at all (its `.gitignore` then ignores everything in it), and a session in which nothing was saved removes the folder again when it ends.
 
 Every event records who (`git config user.name`, or the OS user name; never an email), when, on which branch and in which session.
 
