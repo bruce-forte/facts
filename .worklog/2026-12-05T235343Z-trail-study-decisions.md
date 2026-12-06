@@ -1,0 +1,10 @@
+- **Their words:** (no typed message since my last entry; dialog answers only)
+  - "One JSONL + merge=union (Recommended)"
+  - "Hard flag only when sure (Recommended)"
+  - "Trail's numbers (Recommended)"
+  - "Cap at 3 per session (Recommended)"
+  - "Reimplement, credit in README (Recommended)"
+  - "Accept all (Recommended)"
+- **What I did:** The helper agent finished reading the Trail-Code source and wrote docs/research/trail-code-lessons.md; it reported that it ran nothing. I read its bottom-line table and its proposed changes, not the whole file. I summarised what is worth taking, asked six questions one at a time, and recorded the answers in a new section of docs/research/ideas-vs-requirements.md.
+- **Files changed:** docs/research/trail-code-lessons.md (helper agent); docs/research/ideas-vs-requirements.md (me).
+- **Where it stands:** done for this request. Nothing is built or committed. The open risks in the synthesis file are still untested.

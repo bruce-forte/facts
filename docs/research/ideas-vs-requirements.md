@@ -5,6 +5,7 @@ Written 2026-12-05. This is the synthesis of three research files and one design
 - [claude-code-plugin-capabilities.md](./claude-code-plugin-capabilities.md): what a plugin and its hooks can do.
 - [fact-storage-and-ontologies.md](./fact-storage-and-ontologies.md): storage, staleness, expiry, ontologies, secrets, retrieval.
 - [prior-art-and-bgfinder.md](./prior-art-and-bgfinder.md): the zircon hooks, Trail, and comparable systems.
+- [trail-code-lessons.md](./trail-code-lessons.md): a source-level study of Trail-Code, added 2026-12-06. Its outcome is in "Changes after the Trail-Code study" below.
 
 Evidence for each claim is in those files. Items marked UNVERIFIED there are still unverified; nothing here was tested in a running session.
 
@@ -76,8 +77,35 @@ Answers given by the project owner. The recommended option was accepted unless n
 - Hook-injected context is lost on compaction; re-inject on `SessionStart` with matcher `compact` (PostCompact has no output channel).
 - `./check` fails today: no root `README.md`. Its secret scan covers every pushable file, so test fixtures must not contain key-shaped strings.
 
+## Changes after the Trail-Code study (2026-12-06)
+
+Trail-Code saves "learnings" per repository and has paid for several of our design questions with real bugs. The owner decided the following after reading the summary. Where a line names a decision number, it amends that decision above.
+
+**Choices**
+
+- **Decision 8, store.** Keep the single JSONL event log. Two branches that both append would conflict in git, so the plugin writes `.facts/.gitattributes` with `merge=union` for the log. Event ids are random, order comes from the timestamp.
+- **Decision 14, staleness.** A fact is flagged stale, with a dialog, only when it is sure: the path is gone after rename-follow fails, or the anchored symbol no longer appears. Changed content under an anchor adds a soft note on recall and no dialog. Names that appear only in a fact's text are never judged.
+- **Recall budget (was undecided).** Up to 10 always-on one-line facts at session start and again after compaction; 2 facts per prompt; 2 per tool call, injected before the edit; each fact once per session. Deny rules are outside the budget. Ranking: matcher hit +4, title or keyword word +3, body word +1, minimum 3; ties go to hard rules, then to newer facts.
+- **Dialog cap.** At most 3 unsolicited dialogs per session; further doubtful facts go straight to the pending list. A declined fact is never offered again. Dialogs the user triggers do not count.
+- **Use of Trail's work.** Reimplement from the described behaviour in our own Python, with our own secret patterns; no copied tables. The README credits Trail as inspiration.
+
+**Refinements accepted as a set**
+
+- **Quote check (decision 5).** Normalise both sides before matching. Strip system and hook wrappers and pasted blocks from the captured prompt; a quote found only in pasted text is not the user's words. The quote must be a few words long and share a content word with the fact. A dialog "yes" is bound to a hash of the exact text shown. One shared function decides what the person typed; when unsure, it was not typed.
+- **"Clear statement" (decision 4).** Mechanical test: the verified quote contains a directive word (always, never, must, don't, we use, from now on) and shares a content word with the fact. Anything else is doubtful.
+- **Subagents (decision 1).** Nothing is captured from a subagent's prompts; `remember` called by a subagent yields a pending fact at best.
+- **Temporary facts (decision 6).** A status-word list (today, for now, until, waiting on, and similar) forces a `lifetime` other than permanent.
+- **Provenance (decision 17).** Author, time, branch and `source` (user quote, evidence, inferred) are set by plugin code, never by Claude.
+- **Blocking (decision 12).** Only rules with a mechanical matcher can be counted or denied. Word similarity may remind, never block. Trail's word-based block gave four false conflicts on one pull request and was switched off.
+- **Lesson evidence (decision 13).** The same check, identified by command name, failed and then passed, with an edit or a command change in between, inside a bounded window. Permission denials and look-only commands are ignored.
+- **Supersession (decision 19).** By id only. A pending or inferred fact never replaces an active one without confirmation.
+- **Secrets (decision 16).** The check lives in the single function that writes any file: facts, pending list, session logs. It adds an exact match against `.env` values. A prompt that fails the check is kept as a hash only. Session logs are deleted at session end as well as at the next start. (Trail's own save path skips its secret check; that is the mistake to avoid.)
+- **MCP (decision 11).** Guidance for `remember` goes in the server's `instructions` string, which survives tool deferral. The server is launched from the plugin folder.
+- **Matchers (was undecided).** Claude writes `paths`, `commands`, `keywords` and `forbid` when calling `remember`; the plugin validates them (relative, no `..`, a glob must match a tracked file). A fact with no matcher that is not always-on is refused with a hint. At most 10 always-on facts.
+- **Schema (was undecided).** Event names and `remember` fields as proposed at the end of [trail-code-lessons.md](./trail-code-lessons.md); to be fixed when the store is built.
+
+**Must not copy from Trail:** default-on telemetry, `git fetch` at session start, `npx -y` in `.mcp.json`, the update check, cloud sync.
+
 ## Not yet decided
 
-- Recall budget: how many facts per injection and how they are ranked.
-- Exact event schema and the fields of the `remember` tool.
-- Which matcher fields a rule may carry, and who writes them (assumed: Claude, when calling `remember`).
+Nothing from the interview remains open. The exact event schema is a proposal until the store is built, and the open risks above are still untested.

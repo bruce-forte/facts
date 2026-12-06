@@ -1,0 +1,4 @@
+- **Their words:** "Before we move on please take a look at @../forks/Trail-Code/ which implements a similar idea (saves learnings to save context). Let's figure out if it has concepts / ideas worth replicating here"
+- **What I did:** I started one background helper agent to read the Trail-Code source and write docs/research/trail-code-lessons.md, comparing it with our twenty decisions. I re-read what the earlier research had already recorded about Trail from its installed package. The helper had not reported back when I wrote this.
+- **Files changed:** none yet (the helper is to add docs/research/trail-code-lessons.md).
+- **Where it stands:** not finished. Waiting for the helper's report; then I owe a summary of what is worth replicating.
