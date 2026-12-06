@@ -4,17 +4,18 @@ Design decisions and their reasons: [research/ideas-vs-requirements.md](./resear
 
 ## MVP
 
-Plan written 2026-12-06. Nothing below is built yet. Scope: the six acceptance rows and the no-secrets rule from [INSTRUCTIONS.md](./INSTRUCTIONS.md), one fact type handled by `RulesStrategy`. Platforms: Linux and macOS, interactive sessions, Python 3.9 or newer.
+Plan written 2026-12-06. Built so far: M0. Scope: the six acceptance rows and the no-secrets rule from [INSTRUCTIONS.md](./INSTRUCTIONS.md), one fact type handled by `RulesStrategy`. Platforms: Linux and macOS, interactive sessions, Python 3.9 or newer.
 
 ### How the work is cut
 
-Eight milestones. Each one ends with something a person can see in a real session, so the plugin is usable after every milestone and the order can stop early if time runs out. Milestones 1 to 7 each close one or two acceptance rows.
+Nine milestones, M0 to M8. Each one ends with something a person can see in a real session, so the plugin is usable after every milestone and the order can stop early if time runs out. Milestones 1 to 7 each close one or two acceptance rows.
 
 A milestone is done when:
 
 1. its unit tests pass on the system Python and on Python 3.9 (`make test`, `make test39`);
 2. its demo, run by hand through `./try-plugin` on another project, behaves as written;
-3. `./check` shows no new FAIL.
+3. `./check` shows no new FAIL;
+4. its demo is written into [PLAYBOOK.md](./PLAYBOOK.md) as steps a person can follow.
 
 ### Layout
 
@@ -26,6 +27,7 @@ solution/
   hooks/hooks.json               every event goes to one launcher
   .mcp.json                      the stdio server, alwaysLoad
   run.sh                         launcher: finds python3, fails open with one warning
+  vendor/fastjsonschema/         pinned 2.21.2, with its licence
   skills/review/SKILL.md         /facts:review
   facts/
     dispatcher.py                hook event -> strategies -> inject or deny
@@ -41,9 +43,8 @@ solution/
     render.py                    FACTS.md and injected text
     strategies/base.py           admit, match, render, enforce
     strategies/rules.py          RulesStrategy
-  vendor/fastjsonschema/         pinned 2.21.2, with its licence
 tests/                           stdlib unittest; not shipped
-Makefile                         test, test39, check
+Makefile                         development tasks: test, test39, check, try, try-nopython, vendor
 README.md                        the hand-in README
 ```
 
@@ -69,14 +70,14 @@ In the user's project, and nowhere else:
 
 ### Milestones
 
-**M0. Skeleton and safety rails.** No acceptance row yet; everything later stands on it.
+**M0. Skeleton and safety rails.** Built 2026-12-06; the owner ran the demo the same day and it passed. No acceptance row yet; everything later stands on it.
 
 - Rename the plugin to `facts` in `plugin.json` and `marketplace.json`; set the marketplace owner.
 - `run.sh` launcher and a dispatcher that receives every hook event and does nothing.
 - `store.py`: append an event, validate it against the schema with the vendored validator, fold the log into current facts, write `FACTS.md`, create `.facts/.gitattributes` and `.facts/.gitignore` on first write.
 - `secrets.py`, called from the write function: `.env` values, environment values, known key shapes, long random strings; exemptions for hashes, ids and paths.
 - `Makefile`, tests, a first root `README.md` so `./check` stops failing on it.
-- Demo: start a session; the plugin loads with no warning. Hide `python3` from the PATH; one warning appears and work continues.
+- Demo: `make try P=<project>`: the session starts and the plugin loads with no warning. `make try-nopython P=<project>` hides `python3` from the PATH: one warning appears and work continues.
 
 **M1. Remember and bring back.** Rows: "Remember what was agreed, and why", "Apply a rule only where it belongs".
 
@@ -130,7 +131,7 @@ In the user's project, and nowhere else:
 **M8. Hand-in.**
 
 - `README.md`: what the plugin does, how to install it, every file it writes and where, "no network calls", the Python requirement, the vendored package and its licence, credit to Trail.
-- Run all seven demos in order on one real project through `./try-plugin`, from an empty `.facts/`.
+- Run the demos of M0 to M7 in order on one real project through `./try-plugin`, from an empty `.facts/`.
 - Check on macOS with the Command Line Tools Python if a machine is available; if not, the README says it was tested on Linux only.
 - `./check` with no FAIL; work log committed.
 
