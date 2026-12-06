@@ -31,6 +31,8 @@ ERROR_LOG = "local/errors.log"
 # FACTS.md is rebuilt from the log at the next session start anyway.
 GITATTRIBUTES = "events.jsonl merge=union\nFACTS.md merge=union\n"
 GITIGNORE = "local/\n"
+# While the folder holds nothing but this checkout's own data, git does not see it at all.
+GITIGNORE_LOCAL_ONLY = "*\n"
 
 _SAFE_NAME = re.compile(r"[^A-Za-z0-9_-]")
 _ERROR_LOG_LIMIT = 200 * 1024
@@ -147,10 +149,14 @@ class Store(object):
         if self._known is None:
             self._known = secrets.known_values(self.project, self.environ)
         secrets.check(text, self._known)
-        if not os.path.exists(os.path.join(self.root, ".gitattributes")):
+        shared = not os.path.relpath(path, self.root).startswith("local" + os.sep)
+        if shared and not os.path.exists(os.path.join(self.root, ".gitattributes")):
             os.makedirs(self.root, exist_ok=True)
             self._put(os.path.join(self.root, ".gitattributes"), GITATTRIBUTES)
             self._put(os.path.join(self.root, ".gitignore"), GITIGNORE)
+        elif not shared and not os.path.exists(os.path.join(self.root, ".gitignore")):
+            os.makedirs(self.root, exist_ok=True)
+            self._put(os.path.join(self.root, ".gitignore"), GITIGNORE_LOCAL_ONLY)
         os.makedirs(os.path.dirname(path), exist_ok=True)
         self._put(path, text, append)
         return path
@@ -244,6 +250,55 @@ class Store(object):
     def _session_name(session):
         return _SAFE_NAME.sub("_", session or "")[:100] or "unknown"
 
+    safe_name = _session_name
+
+    def session_files(self, name):
+        """[(session folder name, text)] for every session that has the file `name`."""
+        folder = os.path.join(self.root, "local", "session")
+        found = []
+        try:
+            sessions = sorted(os.listdir(folder))
+        except OSError:
+            return found
+        for session in sessions:
+            text = self._read(os.path.join("local", "session", session, name))
+            if text is not None:
+                found.append((session, text))
+        return found
+
+    def clear_session_files(self, session, prefix):
+        """Delete the session's files whose name starts with `prefix`."""
+        folder = os.path.join(self.root, "local", "session", self._session_name(session))
+        try:
+            names = os.listdir(folder)
+        except OSError:
+            return
+        for name in names:
+            if name.startswith(prefix):
+                try:
+                    os.remove(os.path.join(folder, name))
+                except OSError:
+                    pass
+
+    def remove_if_unused(self):
+        """Take `.facts/` away again when it never came to hold anything.
+
+        A session in which nothing was remembered leaves no trace: no log, and
+        nothing under local/ but empty folders.
+        """
+        if os.path.exists(os.path.join(self.root, LOG)) or os.path.exists(os.path.join(self.root, FACTS_MD)):
+            return False
+        for _, _, files in os.walk(os.path.join(self.root, "local")):
+            if files:
+                return False
+        try:
+            if sorted(os.listdir(self.root)) not in ([".gitignore"], [".gitignore", "local"]):
+                return False
+        except OSError:
+            return False
+        shutil.rmtree(self.root, ignore_errors=True)
+        return True
+
     def session_file(self, session, name):
         """Name, under local/, of a file that lives only as long as the session."""
         return os.path.join("session", self._session_name(session), name)
@@ -297,6 +352,24 @@ class Store(object):
             except (OSError, subprocess.SubprocessError):
                 self._git[arguments] = ""
         return self._git[arguments]
+
+    def files(self, limit=50000):
+        """Project-relative paths of the project's files: git's list, else a walk."""
+        if "files" not in self._git:
+            listed = self._git_output("ls-files", "-co", "--exclude-standard")
+            if listed:
+                found = listed.splitlines()[:limit]
+            else:
+                found = []
+                for folder, folders, names in os.walk(self.project):
+                    folders[:] = [name for name in folders
+                                  if name not in (".git", FOLDER, "node_modules", "__pycache__", ".venv")]
+                    for name in names:
+                        found.append(os.path.relpath(os.path.join(folder, name), self.project).replace(os.sep, "/"))
+                    if len(found) >= limit:
+                        break
+            self._git["files"] = found
+        return self._git["files"]
 
     def author(self):
         """`git config user.name`, else the OS user name. Never an email."""

@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "facts": {
+      "command": "sh",
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/run.sh",
+        "mcp-server"
+      ],
+      "alwaysLoad": true
+    }
+  }
+}

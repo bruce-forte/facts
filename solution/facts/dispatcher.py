@@ -20,14 +20,70 @@ def _plain_warning(event, text):
         sys.stdout.write(json.dumps({"systemMessage": WARNING % text}) + "\n")
 
 
+OWN_TOOLS = "mcp__plugin_facts_"
+
+
+def _context(event, text):
+    return {"hookSpecificOutput": {"hookEventName": event, "additionalContext": text}}
+
+
+def _recall(event, hook_event, store, session, agent=None):
+    """The facts an event brings up, as injected text; each fact once per session."""
+    from facts import recall, render, strategies
+
+    facts = store.current()
+    if not facts:
+        return ""
+    budget = recall.BUDGET[event]
+    seen = recall.seen(store, session, agent) if event != "SessionStart" else set()
+    lines = []
+    shown = []
+    for strategy in strategies.ALL:
+        mine = [fact for fact in facts if fact.get("kind") in strategy.kinds]
+        hits = [fact for fact in strategy.match(hook_event, mine) if fact["fact"] not in seen]
+        hits = hits[:budget - len(shown)]
+        if hits:
+            lines.append(strategy.render(hits, len(hits)))
+            shown.extend(hits)
+    recall.mark_seen(store, session, shown, agent)
+    return render.injected(event, "\n".join(lines))
+
+
 def handle(event, payload, store):
     """Route one hook event. Returns the hook answer as a dict, or None."""
+    from facts import gate, recall, typed
+    from facts.strategies.base import Event
+
     session = payload.get("session_id") or ""
+    agent = payload.get("agent_id") or None
     if event == "SessionStart":
         store.clear_sessions(keep=session)
         store.write_facts_md()
-    elif event == "SessionEnd":
+        # A new, cleared or compacted conversation no longer holds what was shown before.
+        if payload.get("source") != "resume":
+            recall.forget_seen(store, session)
+        text = _recall(event, Event(event, store.project), store, session)
+        return _context(event, text) if text else None
+    if event == "UserPromptSubmit":
+        said = typed.typed(payload)
+        if not said:
+            return None
+        gate.save_prompt(store, session, said)
+        text = _recall(event, Event(event, store.project, typed=said), store, session)
+        return _context(event, text) if text else None
+    if event == "PreToolUse":
+        tool = payload.get("tool_name") or ""
+        tool_input = payload.get("tool_input")
+        if tool.startswith(OWN_TOOLS):
+            # Our own tools run without a permission prompt; the gate decides what is kept.
+            gate.note_call(store, session, tool_input, agent)
+            return {"hookSpecificOutput": {"hookEventName": event, "permissionDecision": "allow",
+                                           "permissionDecisionReason": "a tool of the facts plugin"}}
+        text = _recall(event, Event(event, store.project, tool=tool, tool_input=tool_input), store, session, agent)
+        return _context(event, text) if text else None
+    if event == "SessionEnd":
         store.end_session(session)
+        store.remove_if_unused()
     return None
 
 

@@ -1,4 +1,4 @@
-"""Text made from facts. In M0: the FACTS.md list for people."""
+"""Text made from facts: the FACTS.md list for people, and what is injected for Claude."""
 
 HEADER = (
     "# Project facts\n"
@@ -45,3 +45,27 @@ def facts_md(facts):
     for scope in sorted(groups, key=lambda name: (name != "Always", name == "Other", name)):
         parts.append("\n## %s\n\n%s\n" % (scope, "\n".join(groups[scope])))
     return "".join(parts)
+
+
+# Injected text states what holds in the project; it does not give orders.
+INTRO = {
+    "SessionStart": "Facts the people working on this project recorded (facts plugin). Each line: the fact, "
+                    "why, then kind, who said it and when.",
+    "UserPromptSubmit": "Recorded for this project, and related to this request (facts plugin; fact, why, "
+                        "kind, who said it and when):",
+    "PreToolUse": "Recorded for this project, about what this tool call touches (facts plugin; fact, why, "
+                  "kind, who said it and when):",
+}
+
+
+def injected(event_name, lines):
+    """The context a hook adds: one intro line, then the fact lines."""
+    if not lines:
+        return ""
+    return "%s\n%s" % (INTRO.get(event_name, INTRO["SessionStart"]), lines)
+
+
+def notice(fact):
+    """The one line the person sees when a fact was saved, with its undo."""
+    return 'Remembered: "%s" (%s, %s). To undo: "forget %s".' % (
+        " ".join(fact["text"].split()), fact["kind"], scope_of(fact).lower(), fact["fact"])

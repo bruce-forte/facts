@@ -27,9 +27,36 @@ class FirstWrite(helper.ProjectCase):
         self.assertEqual(self.read(".facts", ".gitignore"), "local/\n")
 
     def test_local_folder_is_ignored_by_git(self):
+        self.store().append("fact.added", fact="f-0a1b2c3d", source="user-quote", **helper.fact())
         self.store().write_local("note.txt", "x\n")
         self.assertEqual(self.run_git("status", "--porcelain", "--untracked-files=all").split(),
-                         ["??", ".facts/.gitattributes", "??", ".facts/.gitignore"])
+                         ["??", ".facts/.gitattributes", "??", ".facts/.gitignore", "??", ".facts/FACTS.md",
+                          "??", ".facts/events.jsonl"])
+
+    def test_with_only_local_data_git_sees_nothing(self):
+        self.store().write_local("note.txt", "x\n")
+        self.assertEqual(self.run_git("status", "--porcelain", "--untracked-files=all"), "")
+        self.assertEqual(sorted(os.listdir(self.path(".facts"))), [".gitignore", "local"])
+        # The first fact makes the folder a shared one.
+        self.store().append("fact.added", fact="f-0a1b2c3d", source="user-quote", **helper.fact())
+        self.assertEqual(self.read(".facts", ".gitignore"), "local/\n")
+        self.assertIn(".facts/events.jsonl", self.run_git("status", "--porcelain", "--untracked-files=all"))
+
+    def test_unused_folder_is_removed_and_a_used_one_is_kept(self):
+        store = self.store()
+        store.write_local(store.session_file("s1", "prompts.jsonl"), "{}\n")
+        self.assertFalse(store.remove_if_unused())
+        store.end_session("s1")
+        self.assertTrue(store.remove_if_unused())
+        self.assertFalse(os.path.exists(self.path(".facts")))
+        store.append("fact.added", fact="f-0a1b2c3d", source="user-quote", **helper.fact())
+        self.assertFalse(store.remove_if_unused())
+        self.assertTrue(os.path.exists(self.path(".facts", "events.jsonl")))
+
+    def test_files_lists_the_project(self):
+        os.mkdir(self.path("api"))
+        self.put(os.path.join("api", "users.ts"), "x\n")
+        self.assertEqual(self.store().files(), ["api/users.ts"])
 
     def test_two_branches_adding_facts_merge_without_conflict(self):
         self.store().append("fact.added", fact="f-00000001", source="user-quote", **helper.fact())

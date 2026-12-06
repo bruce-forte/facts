@@ -1,0 +1,33 @@
+"""What every strategy offers. A new kind of fact is a new subclass, and
+neither the dispatcher nor the store changes."""
+
+
+class Event(object):
+    """One hook event, as a strategy sees it."""
+
+    def __init__(self, name, project, typed="", tool=None, tool_input=None):
+        self.name = name              # SessionStart, UserPromptSubmit or PreToolUse
+        self.project = project
+        self.typed = typed            # what the person typed, for UserPromptSubmit
+        self.tool = tool
+        self.tool_input = tool_input if isinstance(tool_input, dict) else {}
+
+
+class Strategy(object):
+    kinds = ()
+
+    def admit(self, candidate, context):
+        """A gate.Decision for a candidate fact: active, duplicate or refuse."""
+        raise NotImplementedError
+
+    def match(self, event, facts):
+        """The facts relevant to an event, best first."""
+        return []
+
+    def render(self, facts, budget):
+        """The text to inject for at most `budget` facts."""
+        return ""
+
+    def enforce(self, event, facts):
+        """None to allow the tool call, or the reason to deny it."""
+        return None

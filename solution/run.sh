@@ -1,5 +1,6 @@
 #!/bin/sh
 # Launcher for every hook of the facts plugin: run.sh <hook event>
+# and for its MCP server: run.sh mcp-server
 # Finds python3 and hands the event to the dispatcher. It never stops work:
 # whatever goes wrong, it exits 0, and at session start it says so once.
 event="${1:-}"
@@ -17,6 +18,12 @@ py=$(command -v python3 2>/dev/null) || give_up "python3 was not found (Python 3
 # Command Line Tools are there. Do not start it.
 if [ "$py" = "/usr/bin/python3" ] && [ "$(uname -s 2>/dev/null)" = "Darwin" ] && ! xcode-select -p >/dev/null 2>&1; then
   give_up "python3 is not installed (run: xcode-select --install)"
+fi
+
+# The MCP server speaks over stdin and stdout itself. Without python3 it just
+# does not start: the SessionStart hook has already said why.
+if [ "$event" = "mcp-server" ]; then
+  exec "$py" -I -B "$root/facts/server.py"
 fi
 
 # -I: nothing from the project folder or the environment is importable.

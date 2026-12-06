@@ -19,6 +19,13 @@ class Shapes(unittest.TestCase):
             secrets.check("key is " + helper.FAKE_KEY)
         self.assertNotIn(helper.FAKE_KEY, str(caught.exception))
 
+    def test_session_ids_in_the_environment_are_not_secrets(self):
+        session = "123e4567-e89b-42d3-a456-426614174000"
+        environ = {"CLAUDE_CODE_LAUNCHED_BY_SESSION_IDS": session, "CLAUDE_CODE_SESSION_ID": session,
+                   "OTHER_SESSION_ID": session}
+        self.assertEqual(secrets.environ_values(environ), set())
+        self.assertEqual(secrets.environ_values({"SESSION_TOKEN": session}), {session})
+
     def test_long_random_string_is_found(self):
         self.assertTrue(secrets.scan("the value is " + helper.FAKE_RANDOM))
 

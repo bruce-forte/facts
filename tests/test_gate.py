@@ -1,0 +1,148 @@
+import os
+
+import helper
+from facts import gate
+
+SAID = "ok. we use pnpm, never npm. and in `api/` handlers return Result, never throw, because the client retries on 500"
+
+
+def candidate(**changes):
+    fields = dict(kind="rule", text="Packages are installed with pnpm, never npm.", quote="we use pnpm, never npm",
+                  matchers={"commands": ["npm"], "keywords": ["install"]})
+    fields.update(changes)
+    return fields
+
+
+class GateCase(helper.ProjectCase):
+    def setUp(self):
+        helper.ProjectCase.setUp(self)
+        os.mkdir(self.path("api"))
+        self.put(os.path.join("api", "users.ts"), "x\n")
+        self.store_ = self.store()
+        gate.save_prompt(self.store_, "s1", SAID)
+
+    def context(self, **changes):
+        context = {"typed": gate.prompts(self.store_, "s1"), "facts": [], "files": self.store_.files(), "agent": False}
+        context.update(changes)
+        return context
+
+    def admit(self, context=None, **changes):
+        return gate.admit(candidate(**changes), context or self.context())
+
+
+class Quote(GateCase):
+    def test_a_clear_fact_is_active_with_the_user_as_source(self):
+        decision = self.admit(reason="The lockfile is pnpm's.")
+        self.assertEqual((decision.tier, decision.source), ("active", "user-quote"))
+        self.assertEqual(decision.fact, {
+            "kind": "rule", "text": "Packages are installed with pnpm, never npm.", "quote": "we use pnpm, never npm",
+            "lifetime": {"type": "permanent"}, "tier": "active", "reason": "The lockfile is pnpm's.",
+            "matchers": {"commands": ["npm"], "keywords": ["install"]}})
+
+    def test_quote_matches_whatever_the_case_spacing_quotes_or_backticks(self):
+        decision = self.admit(text="Handlers in api/ return Result and never throw.",
+                              quote="In api/  handlers return Result, never throw", matchers={"paths": ["api/"]})
+        self.assertEqual(decision.tier, "active")
+
+    def test_words_the_person_never_typed_are_refused(self):
+        decision = self.admit(quote="we always deploy on Fridays", text="Deploys happen on Fridays.")
+        self.assertEqual(decision.tier, "refuse")
+        self.assertIn("not found in what the person typed", decision.hint)
+
+    def test_another_session_does_not_count(self):
+        decision = self.admit(self.context(typed=gate.prompts(self.store_, "s2")))
+        self.assertEqual(decision.tier, "refuse")
+
+    def test_quote_must_be_a_few_words(self):
+        self.assertIn("at least 3 words", self.admit(quote="never npm").hint)
+        self.assertIn("quote is missing", self.admit(quote="  ").hint)
+
+    def test_fact_must_share_a_word_with_the_quote(self):
+        decision = self.admit(text="Deploys happen on Fridays.")
+        self.assertIn("does not share a word", decision.hint)
+
+    def test_a_passing_remark_is_refused(self):
+        gate.save_prompt(self.store_, "s1", "the client retries on 500 quite often")
+        decision = self.admit(quote="the client retries on 500", text="The client retries on 500.")
+        self.assertEqual(decision.tier, "refuse")
+        self.assertIn("lasting rule or decision", decision.hint)
+
+    def test_a_temporary_remark_is_refused(self):
+        gate.save_prompt(self.store_, "s1", "for now we use port 3001, never 3000")
+        decision = self.admit(quote="for now we use port 3001, never 3000", text="The port is 3001, never 3000.",
+                              matchers={"keywords": ["port"]})
+        self.assertEqual(decision.tier, "refuse")
+        self.assertIn("'for now'", decision.hint)
+
+    def test_a_subagent_cannot_save(self):
+        self.assertIn("main conversation", self.admit(self.context(agent=True)).hint)
+
+    def test_a_prompt_with_a_secret_backs_no_quote(self):
+        gate.save_prompt(self.store_, "s1", "we always use the key %s in tests" % helper.FAKE_KEY)
+        self.assertNotIn(helper.FAKE_KEY[:12], self.read(".facts", "local", "session", "s1", "prompts.jsonl"))
+        decision = self.admit(quote="we always use the key", text="Tests use the key.")
+        self.assertEqual(decision.tier, "refuse")
+
+
+class StoredForm(GateCase):
+    def test_text_is_one_short_sentence(self):
+        self.assertIn("text is missing", self.admit(text=" ").hint)
+        self.assertIn("at most 200", self.admit(text="pnpm " * 50).hint)
+
+    def test_a_fact_needs_a_scope(self):
+        self.assertIn("Say where the fact applies", self.admit(matchers=None).hint)
+        self.assertEqual(self.admit(matchers=None, always=True).fact["always"], True)
+        self.assertEqual(self.admit(matchers={"paths": [], "keywords": None}, always=True).tier, "active")
+
+    def test_paths_are_relative_and_exist(self):
+        for path in ("/etc/passwd", "../other", "api/../../x", "~/notes"):
+            self.assertIn("relative to the top", self.admit(matchers={"paths": [path]}).hint, path)
+        self.assertIn("matches no file", self.admit(matchers={"paths": ["server/**"]}).hint)
+        self.assertEqual(self.admit(matchers={"paths": ["api/**", "*.ts"]}).tier, "active")
+
+    def test_a_folder_the_person_named_must_be_a_path_matcher(self):
+        changes = dict(text="Handlers in api/ return Result and never throw.",
+                       quote="in `api/` handlers return Result, never throw")
+        decision = self.admit(matchers={"keywords": ["handler"]}, **changes)
+        self.assertEqual(decision.tier, "refuse")
+        self.assertIn("`api`", decision.hint)
+        self.assertIn("matchers.paths", decision.hint)
+        self.assertEqual(self.admit(matchers={"paths": ["api/**"]}, **changes).tier, "active")
+        self.assertEqual(gate.named_paths("never touch lib/ or and/or docs", ["api/users.ts"]), [])
+
+    def test_matcher_shape(self):
+        self.assertIn("Unknown matcher", self.admit(matchers={"forbid": ["x"]}).hint)
+        self.assertIn("list of strings", self.admit(matchers={"keywords": "install"}).hint)
+        self.assertIn("at most 10", self.admit(matchers={"keywords": ["k%d" % n for n in range(11)]}).hint)
+        self.assertIn("must be an object", self.admit(matchers=["api/"]).hint)
+
+    def test_the_same_fact_twice_is_a_duplicate(self):
+        known = dict(candidate(), fact="f-00000001", text="packages are installed with pnpm,  never npm")
+        decision = self.admit(self.context(facts=[known]))
+        self.assertEqual(decision.tier, "duplicate")
+        self.assertIn("f-00000001", decision.hint)
+
+    def test_at_most_ten_always_on_facts(self):
+        facts = [dict(fact="f-%08d" % n, text="Fact %d." % n, always=True) for n in range(10)]
+        self.assertIn("limit", self.admit(self.context(facts=facts), matchers=None, always=True).hint)
+        self.assertEqual(self.admit(self.context(facts=facts)).tier, "active")
+
+
+class Calls(GateCase):
+    def test_a_call_is_tied_to_its_session(self):
+        arguments = candidate()
+        self.assertEqual(gate.call_key(arguments), gate.call_key(dict(reversed(list(arguments.items())))))
+        gate.save_prompt(self.store_, "s2", "another session is open")
+        self.assertEqual(gate.find_call(self.store_, arguments), (None, False))
+        gate.note_call(self.store_, "s2", arguments, None)
+        self.assertEqual(gate.find_call(self.store_, arguments), ("s2", False))
+        gate.note_call(self.store_, "s1", {"id": "f-1"}, "agent-7")
+        self.assertEqual(gate.find_call(self.store_, {"id": "f-1"}), ("s1", True))
+
+    def test_with_one_live_session_a_missing_note_is_no_problem(self):
+        self.assertEqual(gate.find_call(self.store_, {"anything": 1}), ("s1", False))
+
+
+if __name__ == "__main__":
+    import unittest
+    unittest.main()

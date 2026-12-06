@@ -44,6 +44,9 @@ _URL_NO_PASSWORD = re.compile(r"^[a-z][a-z0-9+.-]*://[^\s:@]+(?::[0-9]+)?(?:[/?#
 # Environment variables that are never secrets, whatever their name says.
 _ENV_SKIP = {"CLAUDE_CODE_SESSION_ID", "SSH_AUTH_SOCK", "XAUTHORITY", "GPG_TTY", "XDG_SESSION_ID",
              "XDG_SESSION_TYPE", "XDG_SESSION_CLASS", "XDG_SESSION_DESKTOP", "DESKTOP_SESSION"}
+# A session id is an id. Claude Code started from inside another session carries
+# the ids of both (CLAUDE_CODE_LAUNCHED_BY_SESSION_IDS), and every event names its session.
+_ENV_SKIP_NAME = re.compile(r"SESSION_IDS?$")
 
 
 class SecretRefused(Exception):
@@ -140,7 +143,7 @@ def environ_values(environ):
     """Values of environment variables whose name says they are secret."""
     values = set()
     for name, value in environ.items():
-        if name in _ENV_SKIP or not _SECRET_NAME.search(name):
+        if name in _ENV_SKIP or _ENV_SKIP_NAME.search(name) or not _SECRET_NAME.search(name):
             continue
         if _secret_value(name, value):
             values.add(value)
