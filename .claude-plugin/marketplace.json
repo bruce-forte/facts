@@ -1,11 +1,16 @@
 {
-  "name": "never-say-it-twice",
-  "owner": { "name": "Your name" },
+  "name": "facts",
+  "owner": {
+    "name": "Bruce Forte"
+  },
   "plugins": [
     {
-      "name": "never-say-it-twice",
+      "name": "facts",
       "source": "./solution",
-      "description": "My entry for the Never say it twice challenge."
+      "description": "Keeps a project's decisions, rules and lessons, and brings each back where it applies."
     }
-  ]
+  ],
+  "metadata": {
+    "description": "The facts plugin: a project memory for Claude Code."
+  }
 }

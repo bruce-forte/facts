@@ -1,0 +1,20 @@
+#!/bin/sh
+# Run a command with python3 hidden from the PATH, everything else in place:
+#   tests/without-python3 ./try-plugin ~/some-project
+# Used for the M0 demo: the plugin must warn once and let work continue.
+set -eu
+shadow=$(mktemp -d)
+trap 'rm -rf "$shadow"' EXIT
+old_ifs=$IFS
+IFS=:
+for dir in $PATH; do
+  [ -d "$dir" ] || continue
+  for file in "$dir"/*; do
+    name=${file##*/}
+    case "$name" in python3*|'*') continue ;; esac
+    [ -f "$file" ] && [ -x "$file" ] || continue
+    [ -e "$shadow/$name" ] || ln -s "$file" "$shadow/$name" 2>/dev/null || true
+  done
+done
+IFS=$old_ifs
+PATH=$shadow "$@"

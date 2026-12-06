@@ -32,10 +32,14 @@ set -euo pipefail
 repo="$(cd "$(dirname "$0")" && pwd)"
 
 # It needs a project to try your plugin on: one of your own, or a public repo you clone.
-if [ $# -lt 1 ] || [ ! -d "$1" ]; then
+if [ $# -lt 1 ]; then
   echo "Usage: ./try-plugin <project folder> [claude options]"
   echo "Starts Claude in that project with only your plugin loaded, to try it."
   echo "To build your plugin, run plain \`claude\` in this repo."
+  exit 2
+fi
+if [ ! -d "$1" ]; then
+  echo "Folder not found: $1"
   exit 2
 fi
 project="$(cd "$1" && pwd)"

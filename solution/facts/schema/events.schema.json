@@ -1,0 +1,744 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "events.schema.json",
+  "title": "One line of .facts/events.jsonl",
+  "description": "The source of truth for the event format. Every event is validated against this before it is written. Format version 1.",
+  "type": "object",
+  "required": [
+    "v",
+    "id",
+    "type",
+    "ts",
+    "session",
+    "author",
+    "branch",
+    "source"
+  ],
+  "properties": {
+    "v": {
+      "const": 1,
+      "description": "format version"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^e-[0-9a-f]{12,32}$",
+      "description": "event id, random, never a counter"
+    },
+    "type": {
+      "enum": [
+        "fact.added",
+        "fact.confirmed",
+        "fact.retired",
+        "fact.expired",
+        "fact.violated",
+        "fact.promoted",
+        "fact.allowed_once",
+        "fact.stale",
+        "fact.unstale",
+        "fact.anchor_moved",
+        "lesson.evidence"
+      ]
+    },
+    "fact": {
+      "type": "string",
+      "pattern": "^f-[0-9a-f]{8,32}$",
+      "description": "id of the fact the event is about, stable across revisions"
+    },
+    "ts": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+      "description": "UTC time to the second"
+    },
+    "session": {
+      "type": "string",
+      "maxLength": 100,
+      "description": "session id from the hook input; empty when unknown"
+    },
+    "author": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100,
+      "not": {
+        "pattern": "@"
+      },
+      "description": "git config user.name, else the OS user name; never an email"
+    },
+    "branch": {
+      "type": "string",
+      "maxLength": 300,
+      "description": "current git branch; empty outside git"
+    },
+    "source": {
+      "enum": [
+        "user-quote",
+        "evidence",
+        "inferred",
+        "system"
+      ],
+      "description": "where the event comes from; system = made by the plugin itself"
+    },
+    "kind": {
+      "enum": [
+        "decision",
+        "rule",
+        "lesson"
+      ]
+    },
+    "text": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "description": "the fact, one sentence"
+    },
+    "quote": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1000,
+      "description": "the user's words, verbatim"
+    },
+    "reason": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 300,
+      "description": "the why (fact.added), or why the fact ended or went stale"
+    },
+    "lifetime": {
+      "$ref": "#/definitions/lifetime"
+    },
+    "matchers": {
+      "type": "object",
+      "properties": {
+        "paths": {
+          "type": "array",
+          "maxItems": 10,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "uniqueItems": true
+        },
+        "commands": {
+          "type": "array",
+          "maxItems": 10,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "uniqueItems": true
+        },
+        "keywords": {
+          "type": "array",
+          "maxItems": 10,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "uniqueItems": true
+        },
+        "forbid": {
+          "type": "array",
+          "maxItems": 10,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "uniqueItems": true
+        }
+      },
+      "additionalProperties": false
+    },
+    "always": {
+      "type": "boolean",
+      "description": "true for the always-on list"
+    },
+    "enforcement": {
+      "enum": [
+        "remind",
+        "block"
+      ]
+    },
+    "anchors": {
+      "type": "array",
+      "maxItems": 10,
+      "items": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "symbol": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "hash": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8,64}$"
+          },
+          "commit": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{7,64}$"
+          }
+        },
+        "required": [
+          "path",
+          "hash"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "evidence": {
+      "type": "array",
+      "maxItems": 10,
+      "items": {
+        "type": "string",
+        "pattern": "^e-[0-9a-f]{12,32}$"
+      },
+      "description": "ids of lesson.evidence events"
+    },
+    "tier": {
+      "enum": [
+        "active",
+        "pending"
+      ]
+    },
+    "supersedes": {
+      "type": "string",
+      "pattern": "^f-[0-9a-f]{8,32}$",
+      "description": "id of the fact this one replaces"
+    },
+    "tool": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "matched": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 300,
+      "description": "the matcher that was hit, not the content it was hit by"
+    },
+    "from": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 300
+    },
+    "to": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 300
+    },
+    "check": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 300,
+      "description": "the check, by command name"
+    },
+    "failed": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 300,
+      "description": "the command that failed"
+    },
+    "passed": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 300,
+      "description": "the command that then passed"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "fact.added"
+          }
+        }
+      },
+      "then": {
+        "propertyNames": {
+          "enum": [
+            "v",
+            "id",
+            "type",
+            "fact",
+            "ts",
+            "session",
+            "author",
+            "branch",
+            "source",
+            "kind",
+            "text",
+            "lifetime",
+            "tier",
+            "quote",
+            "reason",
+            "matchers",
+            "always",
+            "enforcement",
+            "anchors",
+            "evidence",
+            "supersedes"
+          ]
+        },
+        "required": [
+          "fact",
+          "kind",
+          "text",
+          "lifetime",
+          "tier"
+        ],
+        "properties": {
+          "source": {
+            "enum": [
+              "user-quote",
+              "evidence",
+              "inferred"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "fact.confirmed"
+          }
+        }
+      },
+      "then": {
+        "propertyNames": {
+          "enum": [
+            "v",
+            "id",
+            "type",
+            "fact",
+            "ts",
+            "session",
+            "author",
+            "branch",
+            "source",
+            "text",
+            "lifetime"
+          ]
+        },
+        "required": [
+          "fact"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "fact.retired"
+          }
+        }
+      },
+      "then": {
+        "propertyNames": {
+          "enum": [
+            "v",
+            "id",
+            "type",
+            "fact",
+            "ts",
+            "session",
+            "author",
+            "branch",
+            "source",
+            "reason"
+          ]
+        },
+        "required": [
+          "fact",
+          "reason"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "fact.expired"
+          }
+        }
+      },
+      "then": {
+        "propertyNames": {
+          "enum": [
+            "v",
+            "id",
+            "type",
+            "fact",
+            "ts",
+            "session",
+            "author",
+            "branch",
+            "source",
+            "reason"
+          ]
+        },
+        "required": [
+          "fact",
+          "reason"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "fact.violated"
+          }
+        }
+      },
+      "then": {
+        "propertyNames": {
+          "enum": [
+            "v",
+            "id",
+            "type",
+            "fact",
+            "ts",
+            "session",
+            "author",
+            "branch",
+            "source",
+            "tool",
+            "matched"
+          ]
+        },
+        "required": [
+          "fact",
+          "tool",
+          "matched"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "fact.promoted"
+          }
+        }
+      },
+      "then": {
+        "propertyNames": {
+          "enum": [
+            "v",
+            "id",
+            "type",
+            "fact",
+            "ts",
+            "session",
+            "author",
+            "branch",
+            "source"
+          ]
+        },
+        "required": [
+          "fact"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "fact.allowed_once"
+          }
+        }
+      },
+      "then": {
+        "propertyNames": {
+          "enum": [
+            "v",
+            "id",
+            "type",
+            "fact",
+            "ts",
+            "session",
+            "author",
+            "branch",
+            "source"
+          ]
+        },
+        "required": [
+          "fact"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "fact.stale"
+          }
+        }
+      },
+      "then": {
+        "propertyNames": {
+          "enum": [
+            "v",
+            "id",
+            "type",
+            "fact",
+            "ts",
+            "session",
+            "author",
+            "branch",
+            "source",
+            "reason"
+          ]
+        },
+        "required": [
+          "fact",
+          "reason"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "fact.unstale"
+          }
+        }
+      },
+      "then": {
+        "propertyNames": {
+          "enum": [
+            "v",
+            "id",
+            "type",
+            "fact",
+            "ts",
+            "session",
+            "author",
+            "branch",
+            "source",
+            "reason"
+          ]
+        },
+        "required": [
+          "fact",
+          "reason"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "fact.anchor_moved"
+          }
+        }
+      },
+      "then": {
+        "propertyNames": {
+          "enum": [
+            "v",
+            "id",
+            "type",
+            "fact",
+            "ts",
+            "session",
+            "author",
+            "branch",
+            "source",
+            "from",
+            "to"
+          ]
+        },
+        "required": [
+          "fact",
+          "from",
+          "to"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "lesson.evidence"
+          }
+        }
+      },
+      "then": {
+        "propertyNames": {
+          "enum": [
+            "v",
+            "id",
+            "type",
+            "ts",
+            "session",
+            "author",
+            "branch",
+            "source",
+            "check",
+            "failed",
+            "passed"
+          ]
+        },
+        "required": [
+          "check",
+          "failed",
+          "passed"
+        ]
+      }
+    }
+  ],
+  "definitions": {
+    "lifetime": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "permanent"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "session"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "until-date"
+            },
+            "value": {
+              "type": "string",
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+            }
+          },
+          "required": [
+            "type",
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "until-branch-merged"
+            },
+            "value": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300
+            }
+          },
+          "required": [
+            "type",
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "until-branch-deleted"
+            },
+            "value": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300
+            }
+          },
+          "required": [
+            "type",
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "until-path-gone"
+            },
+            "value": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300
+            }
+          },
+          "required": [
+            "type",
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "until-text-gone"
+            },
+            "value": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300
+            },
+            "path": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300
+            }
+          },
+          "required": [
+            "type",
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "ask"
+            },
+            "value": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300
+            }
+          },
+          "required": [
+            "type",
+            "value"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    }
+  }
+}
