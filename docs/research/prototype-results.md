@@ -33,15 +33,26 @@ Limits: one machine, one Claude Code version, Linux only. Nothing here was run o
 6. **Claude Code first sends `server/discover`** (protocol `2026-07-28`) before `initialize`. Answering with "method not found" was accepted and it fell back to `initialize`. Our server must tolerate unknown methods.
 7. **Hook environment** includes `CLAUDE_PROJECT_DIR`, `CLAUDE_PLUGIN_ROOT`, `CLAUDE_CODE_SESSION_ID` and `CLAUDE_CODE_SESSION_ATTENDED` (`0` in these runs). The last could tell us whether a person is present; what it reads in an interactive session is not checked.
 
+## Interactive checks (done by the project owner, 2026-12-06)
+
+Raw screens and logs are in the probe's README under "Results". The session ran Claude Code interactively in another project, in `auto` permission mode.
+
+| Check | Result |
+| :- | :- |
+| `requiresUserInteraction` prompt | Shows the tool name, the fact text on its own line and the tool description. Choices: Yes, No. No "don't ask again". The text cannot be edited. |
+| Elicitation form | Shows our message, an editable text field with its description, and the choice field with our three values. Accept returns `{"action": "accept", "content": {...}}` with the edited values straight to the server. Decline returns `{"action": "decline"}`. |
+| Claude's question dialog | Appears when asked for, with our four options, a "Type something" row and "Chat about this". Escape shows "Declined to answer". The answer goes to Claude, not to the plugin. |
+| Silent save | Both `remember_plain` calls ran with no prompt, including the one without a hook `allow`. The session was in `auto` mode; the earlier refusal was in `default` mode. So the hook `allow` is needed in default mode and not in auto mode. |
+| Compaction | SessionStart fired with `source: "compact"` and its context reached Claude again. PreCompact and PostCompact ran; nothing from them reached Claude. |
+| Pasted text | The paste arrives inside `prompt`, wrapped in `<pasted_content id="...">` with the same id on the closing tag. Typed text sits outside the wrapper. |
+| `CLAUDE_CODE_SESSION_ATTENDED` | `1` in the interactive session, `0` in the `claude -p` runs. |
+
+**Decision that followed.** A doubtful fact is confirmed with an MCP elicitation form opened by `remember`: editable text and a lifetime choice. Accept saves the edited text, Decline means no and the fact is not offered again, Escape means later and the fact goes to the pending list. `/facts:review` uses the same form, so the hand-run fallback command is not needed for the MVP.
+
+**Probe fault found.** The probe logged every `CLAUDE*` environment variable, which includes `CLAUDE_CODE_MESSAGING_TOKEN`, a session credential. The values pasted into the README were replaced with `[removed]` and the probe no longer logs that variable. The real plugin must never log the environment wholesale.
+
 ## Still unverified
 
-Needs a person at the keyboard (steps in the probe's README):
-
-- How the `requiresUserInteraction` prompt shows the fact text, and which choices it offers.
-- How the elicitation form looks: whether the text can be edited, how the choice list behaves, what decline and cancel return.
-- Whether Claude reliably uses its own question dialog when a tool result or instruction asks it to.
-- Whether SessionStart fires with `source: compact` after `/compact` and its context reaches Claude.
-- How pasted text appears in the UserPromptSubmit `prompt` field.
-- What `CLAUDE_CODE_SESSION_ATTENDED` reads in an interactive session.
-
-Not checked at all: macOS, Python 3.9 running the hooks inside Claude Code (only compile and the validator were run on 3.9), hook latency.
+- What Escape returns from the elicitation form in an interactive session. In `claude -p` the answer was `{"action": "cancel"}`; the design assumes the same.
+- Whether a `/facts:review` flow of several forms in a row is pleasant to use.
+- macOS; Python 3.9 running the hooks inside Claude Code (only compile and the validator were run on 3.9); hook latency.

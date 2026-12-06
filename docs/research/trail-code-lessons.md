@@ -209,7 +209,7 @@ Injected form: one line of fact, one line of "who, when, why", and the id. Say w
 5. Slack and Discord webhook URLs (`:68`).
 6. URL query keys `key|sig|signature|auth|x-amz-signature` with a value of 8+ chars (`:166`).
 7. `Bearer <8+>`, `Authorization: Basic` (`:308-311`).
-8. `scheme://user:pass@host` unless the host is local (`:141,213,313-315`); `-u user:pass` (`:317-320`).
+8. A URL with a user name and password in it, unless the host is local (`:141,213,313-315`); `-u user:pass` (`:317-320`).
 9. **Named assignment**: a name containing `password|passwd|pwd|secret|token|api_key|private_key|access_key|auth_key` followed by `=` or `:` and a non-plain value (`:221-227,322-327`). Skipped when the name is about a secret rather than holding one: `MAX_TOKENS`, `TOKEN_TTL`, `API_KEY_ID`, `tokenUrl` (`:223-225`).
 10. `--password|--token|--api-key|--secret <value>` (`:237,328-330`).
 11. Long random strings: runs of 32+ chars outside links, mixed upper, lower and digit, with average piece length under 2.5 (`:254-259,334-343`). This is the entropy stand-in; there is no Shannon entropy calculation.

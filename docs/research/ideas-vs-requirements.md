@@ -120,6 +120,12 @@ Trail-Code saves "learnings" per repository and has paid for several of our desi
 
 **From the first prototype run.** A PreToolUse hook must allow the plugin's own MCP tools, or every `remember` call stops at a permission prompt. UserPromptSubmit also fires for task notifications, so the typed-text filter is required.
 
+## Dialog mechanism (decided 2026-12-06, after the interactive checks)
+
+A doubtful fact is confirmed with an MCP elicitation form opened by the `remember` tool: editable fact text and a lifetime choice. Accept saves the text as edited; Decline means no, and the fact is not offered again; Escape means later, and the fact goes to the pending list. The answer reaches the plugin's server directly, which is the proof that the user answered. The server enforces the cap of three per session. `/facts:review` walks pending and stale facts with the same form.
+
+Also settled by the checks: a hook approves the plugin's own tools (needed in default permission mode); pasted text is recognised by its `<pasted_content>` wrapper and excluded from quote checks; `CLAUDE_CODE_SESSION_ATTENDED` tells whether a person is present; SessionStart with `source: compact` re-injects the always-on facts.
+
 ## Not yet decided
 
-- Which dialog mechanism confirms a doubtful fact (MCP elicitation, the `requiresUserInteraction` prompt, or Claude's own question dialog). Waiting for the interactive checks in `prototypes/probe/README.md`.
+Nothing. The remaining unverified points are listed in [prototype-results.md](./prototype-results.md).

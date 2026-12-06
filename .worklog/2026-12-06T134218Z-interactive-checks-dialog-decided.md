@@ -1,0 +1,6 @@
+- **Their words:**
+  - "I did the manual tests, I've appended the results to @prototypes/probe/README.md"
+  - (dialog answer) "MCP elicitation form (Recommended)"
+- **What I did:** They told me they ran the seven interactive checks and appended the results to the probe README; I read them. I noticed the pasted logs held a session messaging token, which my probe had logged; I replaced both values with [removed] in their README and changed the probe so it no longer logs that variable. I asked which dialog should confirm a doubtful fact and recorded the answer. I added the interactive results to the prototype results file, updated the decisions file, and reworded two example lines in research files that ./check had flagged as secret-shaped.
+- **Files changed:** prototypes/probe/README.md, prototypes/probe/probe.py, docs/research/prototype-results.md, docs/research/ideas-vs-requirements.md, docs/research/fact-storage-and-ontologies.md, docs/research/trail-code-lessons.md.
+- **Where it stands:** design questions are all answered; not committed. Next is the MVP plan, which I have not written.

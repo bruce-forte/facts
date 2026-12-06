@@ -17,7 +17,8 @@ record = {
     "at": time.strftime("%H:%M:%S"),
     "event": event,
     "python": sys.version.split()[0],
-    "env": {k: v for k, v in os.environ.items() if k.startswith("CLAUDE")},
+    # Never log the session's messaging token: it is a credential.
+    "env": {k: v for k, v in os.environ.items() if k.startswith("CLAUDE") and "TOKEN" not in k},
     "payload": payload,
 }
 with open(os.path.join(log_dir, "hooks.jsonl"), "a") as f:

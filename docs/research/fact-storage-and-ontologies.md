@@ -272,7 +272,7 @@ One function, called on every free-text field before any write (log, Markdown, d
 
 1. **Project value denylist.** Read `.env`, `.env.*` (and any file the project's `.gitignore` names that parses as KEY=VALUE) at call time; collect values of length >= 8 that are not obviously benign (booleans, plain numbers, `localhost`, bare URLs without credentials). If the candidate text contains any of them: refuse. The values are held in memory only; never written, not even hashed (a hash of a low-entropy secret is itself a leak).
 2. **Process environment denylist.** Same test against values of environment variables whose names match KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL.
-3. **Known-format regexes.** A short vendored list of high-precision patterns from gitleaks: private key blocks, AWS access key ids, GitHub / Slack / Stripe / Anthropic / OpenAI style prefixed tokens, JWTs, `scheme://user:password@host` URLs.
+3. **Known-format regexes.** A short vendored list of high-precision patterns from gitleaks: private key blocks, AWS access key ids, GitHub / Slack / Stripe / Anthropic / OpenAI style prefixed tokens, JWTs, URLs with a user name and password in them.
 4. **Generic assignment + entropy.** The gitleaks `generic-api-key` shape with entropy >= 3.5, and bare tokens of 20+ characters above the detect-secrets thresholds.
 5. **On a hit: refuse the write, do not redact-and-store.** Tell Claude to restate the fact without the value ("the staging key lives in `.env` as `STRIPE_KEY`"). Names of variables are fine; values are not. Redaction keeps the surrounding text, which can still carry half a secret.
 
