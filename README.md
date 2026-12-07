@@ -6,13 +6,15 @@ It is an entry for the "Never say it twice" challenge. The brief is in [docs/INS
 
 ## Status
 
-Work in progress. Built so far (milestones M0 and M1):
+Work in progress. Built so far (milestones M0 to M2):
 
 - **Remembering.** When you state a lasting rule or decision in your own words ("we use pnpm, never npm"), Claude saves it through the plugin's `remember` tool and shows a one-line notice with an undo. The plugin checks the quote against what you typed in the session: words you did not type, pasted text and anything a subagent says are refused.
 - **Bringing back.** In a later session the fact returns by itself, with who said it, when and why: always-on facts at session start, the others when your request, a file or a command matches. A rule about `api/` comes up when work touches `api/` and nowhere else. Each fact is shown once per session, at most two per event.
 - **Asking.** "What do you know about tests?" and "forget the pnpm rule" work in plain language. The list for people is `.facts/FACTS.md`.
 
-Not built yet: a form for doubtful remarks (now they are refused), rules that end by themselves (a remark with "for now" or "until" is not saved yet), replacing a fact, lessons from failures, blocking, and noticing that code moved.
+- **Keeping non-facts out.** A clear rule ("always", "never", "we use", …) is saved at once. A remark that may not be meant to last ("I think it would be nicer if …") opens a small form with your words, an editable text and an optional why: accept saves it, decline drops it for good, Escape keeps it for later. `/facts:review` goes through what waits. At most three such forms open per session. What waits or was declined stays on your machine, in `.facts/local/`.
+
+Not built yet: rules that end by themselves (a remark with "for now" or "until" is not saved yet), replacing a fact, lessons from failures, blocking, and noticing that code moved.
 
 ## Install
 
@@ -22,6 +24,16 @@ Not built yet: a form for doubtful remarks (now they are refused), rules that en
 ```
 
 To try it from a clone without installing: `./try-plugin ~/some-project`.
+
+## Setting
+
+One, asked for when the plugin is installed (change it later with `/plugin configure`): what happens when you state a rule and give no reason.
+
+| Value | What happens |
+| :- | :- |
+| `save` (default) | the rule is saved without a question |
+| `ask` | the rule is saved, and Claude asks you why once; your answer is added to the fact |
+| `form` | the form opens before the rule is saved, so you can fill in the why |
 
 ## What it needs
 
@@ -40,9 +52,9 @@ Only inside `.facts/` at the top of your project. It never touches `CLAUDE.md`, 
 | `.facts/FACTS.md` | the current facts, one line each, for people. Generated from the log; do not edit. | commit it |
 | `.facts/.gitattributes` | makes the two files above merge by union, so two branches that both add facts do not conflict | commit it |
 | `.facts/.gitignore` | ignores `local/` | commit it |
-| `.facts/local/` | this checkout only: `errors.log`, and per-session data in `session/<id>/` (what you typed in the session, which facts were already shown), deleted at session end and at the next start | ignored |
+| `.facts/local/` | this checkout only: `errors.log`; `pending.jsonl`, the remarks that wait for your yes or no; `declined.jsonl`, hashes of the remarks you said no to (not their text); and per-session data in `session/<id>/` (what you typed in the session, which facts were already shown, how many forms were opened), deleted at session end and at the next start | ignored |
 
-What you type is kept for the length of the session only, so that a quote can be checked against it. Until the first fact is saved, git does not see `.facts/` at all (its `.gitignore` then ignores everything in it), and a session in which nothing was saved removes the folder again when it ends.
+What you type is kept for the length of the session only, so that a quote can be checked against it. Until the first fact is saved, git does not see `.facts/` at all (its `.gitignore` then ignores everything in it), and a session in which nothing was saved and nothing waits removes the folder again when it ends.
 
 Every event records who (`git config user.name`, or the OS user name; never an email), when, on which branch and in which session.
 

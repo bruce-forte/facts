@@ -1,23 +1,24 @@
 # Handoff
 
-Updated 2026-12-07, at the end of the M1 session. M1 is finished and committed. Each milestone is built in a fresh session; the session that finishes a milestone rewrites the "State" and "Notes from the last session" sections of this file.
+Updated 2026-12-07, at the end of the M2 session. M2 is finished and committed. Each milestone is built in a fresh session; the session that finishes a milestone rewrites the "State" and "Notes from the last session" sections of this file.
 
 ## State
 
-- **Next: milestone M2** in [ROADMAP.md](./ROADMAP.md).
-- Built: M0 and M1. On top of M0, `solution/` now has the MCP server (`remember`, `list`, `forget`), `typed.py`, `gate.py`, `recall.py`, `lifetime.py` (only the temporary-word list), `strategies/` with `RulesStrategy`, and the dispatcher routes SessionStart, UserPromptSubmit, PreToolUse and SessionEnd. 125 tests pass on Python 3.14 and 3.9.
-- M1 was tried by Claude with `claude -p` (Haiku) in a scratch git project, with the flags of `try-plugin`: session A saved both demo sentences; in later sessions Claude answered `pnpm add lodash` with who and when, got the `api/` rule for work in `api/`, and got nothing about it for an edit in `web/`. 
-- The M1 demo passed: the owner ran the playbook check by hand on 2026-12-07 and reported that it was OK, with two notes in [REVIEW_NOTES.md](./REVIEW_NOTES.md).
+- **Next: milestone M3** in [ROADMAP.md](./ROADMAP.md).
+- Built: M0, M1 and M2. M2 added to `solution/`: `pending.py` (pending and declined lists, form count), `settings.py`, `skills/review/SKILL.md`, the `review` tool and the form in `server.py`, the tiers `ask`, `pending` and `amend` in `gate.py`, the nudge and the Stop reminder in `dispatcher.py`, and the `userConfig` option `why` in `plugin.json`. 158 tests pass on Python 3.14 and 3.9.
+- M2 was tried by Claude with `claude -p` (Haiku) in a scratch git project, with the flags of `try-plugin`: a rule said in passing was saved; a vague remark went to the pending list (a form cannot open in such a run and comes back as cancel); a rule that was never typed was refused; with `CLAUDE_PLUGIN_OPTION_WHY=ask` in the environment Claude asked why; two rules in one message were saved as two facts, one with its "because".
+- The M2 demo passed: the owner ran the playbook section by hand on 2026-12-07 and reported that it worked perfectly, with no review notes. That run was the first time a person saw the form, Escape included.
 - `./check`: no FAIL.
-- M1 is committed on `main` (`358888d`, `b12ad06`), not pushed.
-- **[REVIEW_NOTES.md](./REVIEW_NOTES.md) holds the owner's review notes, with an empty "Resolution" under each.** The owner said: no action now, they are dealt with later if there is time. Do not act on them unasked; read them, because one touches M2 (see "Traps").
+- M2 is committed on `main`, not pushed. Before any later commit run `trail check`.
+- [REVIEW_NOTES.md](./REVIEW_NOTES.md) still holds the owner's two M1 notes with empty resolutions. Do not act on them unasked.
+- A helper agent wrote `.worklog/2026-12-07T082809Z-userconfig-docs-facts.md` although only the main conversation keeps the log. It was left in place, because entries are never deleted.
 
 ## Read first, in this order
 
 1. [INSTRUCTIONS.md](./INSTRUCTIONS.md): the challenge and its acceptance rows.
 2. [DESIGN.md](./DESIGN.md): the design as it stands. Build from this.
 3. [ROADMAP.md](./ROADMAP.md): your milestone, its demo, and the rules that hold in every milestone.
-4. `solution/facts/dispatcher.py`, `server.py`, `gate.py` and `recall.py`: where M2 plugs in. `store.py` is the only writer.
+4. `solution/facts/gate.py`, `server.py`, `store.py` (the fold) and `lifetime.py`: where M3 plugs in. `store.py` is the only writer.
 5. [`prototypes/probe/`](../prototypes/probe/): working hook wiring, hook outputs and a standard-library MCP server with an elicitation form. Copy the mechanics, not the logging.
 
 Read the research files in `docs/research/` only when you need the reason behind a decision or a platform detail. `ideas-vs-requirements.md` is the index; `prototype-results.md` lists what was verified and what was not.
@@ -48,12 +49,18 @@ Read the research files in `docs/research/` only when you need the reason behind
 - The MCP server lives through `/clear`, and is never told the session id. It learns it from the note the PreToolUse hook leaves for each call (`gate.note_call`, `gate.find_call`). Any new tool gets this for free as long as its name starts with `mcp__plugin_facts_`.
 - **A short paste looks typed.** The owner found (REVIEW_NOTES.md, "Paste Discrepancy") that Claude Code wraps a paste in `<pasted_content>` only above some length, the point where the prompt box shows "Pasted X lines". Below it the pasted words arrive as plain prompt text, and `typed.py` cannot tell them from typed ones, so a quote from a short paste verifies. The threshold was not measured. Playbook step 1.4.2 pastes one short sentence and so does not show what it claims; it needs a longer paste. Not fixed, on the owner's word.
 - A trial with `claude -p` needs `< /dev/null`, or it waits three seconds for stdin and prints a warning.
+- **Plugin settings reach hooks only.** Claude Code sets `CLAUDE_PLUGIN_OPTION_<KEY>` for hook processes, not for the MCP server (documented; `${user_config.KEY}` in `.mcp.json` was not tried, because nobody knows what it becomes under `--plugin-dir`). The PreToolUse hook therefore writes the settings into the call note, and the server reads them with `gate.call_settings`. Under `--plugin-dir` no settings dialog appears; a variable set in the shell that starts Claude Code does reach the hooks (seen in a live run), which is how the playbook tries the setting.
+- A run with `claude -p` cannot show a form: the answer is `cancel`, so every doubtful remark lands in the pending list. Good for testing that path, useless for the form.
+- A session folder under `local/session/` is gone after each `claude -p` run, so a follow-up run with `-c` cannot verify a quote from the run before.
+- Do not cut text out of a file with `s.index('    if event == "SessionStart":')`: the same line stands in `_plain_warning` at the top of `dispatcher.py`. It cost one restore.
 - Haiku rewords the notice line and picks weaker matchers than the main models. Good for finding holes (the named-folder check came from it), not for judging wording.
 
 ## Not verified yet
 
+- What exactly Escape returns from the form, and whether an empty optional field comes back as `""` or is left out. The owner's demo showed the behaviour is right (Escape keeps the remark for later); the raw answers were not looked at, and the code handles both.
+- Whether the Stop reminder is felt as noise. It fires once per turn, only after strong wording and no `remember` call; Claude is told to end the turn silently if it was a one-off, and may still write a line.
+- Whether the settings dialog appears at a marketplace install and what the variable holds when the person never chose (the code falls back to `save` for anything unknown).
 - At what length Claude Code starts to wrap a paste in `<pasted_content>`.
-- What Escape returns from the elicitation form in an interactive session (assumed `cancel`). Milestone M2 checks it first.
 - The hooks running under Python 3.9 inside Claude Code.
 - Anything on macOS.
 - Hook latency. Every hook starts Python and reads the log; UserPromptSubmit also lists the env files.
@@ -67,34 +74,42 @@ Read the research files in `docs/research/` only when you need the reason behind
 
 ## Notes from the last session
 
-The M1 session (2026-12-06) asked the owner nothing: the design answered every question that came up. These choices were made while building and are written into `DESIGN.md`; the owner has not confirmed them one by one:
+The M2 session (2026-12-07) asked the owner one question: what should happen when a clear rule comes with no reason. The answer: by default save it without asking, and make the other two behaviours (Claude asks once; the form always opens) a setting chosen when the plugin is installed. That is the `why` option.
 
-- **Temporary remarks are refused in M1.** A quote with a word such as "for now" or "until" is not saved at all until M3 builds lifetimes, and every M1 fact is permanent. `remember` does not take a `lifetime` yet. This follows the standing rule that a temporary remark must not become a durable fact.
-- **"remember" and "do not" are directive words**, next to the six in the design. Without it "remember that we deploy from main" would be refused until M2.
-- **A folder the person named must be a `paths` matcher.** In the first live run the `api/` rule was saved with keywords only.
-- **`.facts/` is invisible until it holds a fact, and is removed at session end if it holds none.** Storing typed text made the folder appear in every project on the first prompt.
-- **The seen-record resets at every SessionStart but `resume`**, not only on compaction, and a subagent has its own record.
-- **Quote comparison ignores case and backticks.**
-- **Recall on a prompt** also counts a path named in the typed text (matcher hit) and the name of a `commands` entry (+3).
-- `forget` writes `fact.retired` with source `inferred`. M2 or M4 may want it to carry the user's quote.
+Choices made while building, written into `DESIGN.md`; the owner has not confirmed them one by one:
+
+- **Accept writes two events**, `fact.added` with tier `pending` and then `fact.confirmed`, so the log shows that a person said yes. A fact saved without a form is one `fact.added` with tier `active`, as before.
+- **`fact.confirmed` may carry `reason`** (schema changed). It is how a reason said later is added to a fact that had none; the fold applies it. It works in every `why` mode.
+- **The form has no lifetime field yet.** A "this session" choice without the M3 sweep would make facts that never end. M3 adds the field.
+- **The form has an optional Why field**, filled with the reason if Claude passed one.
+- **Only one kind of doubt opens the form**: the quote verifies but has no directive word. A quote that does not verify stays refused.
+- **A subagent's `remember` goes to the pending list** when its quote verifies, with no form. In M1 it was refused.
+- **A reason in the quote must be passed**: "because", "so that", "in order to" or "otherwise" in the quote and an empty `reason` is a refusal with a hint.
+- **One sentence** is checked by looking for text after the first full stop, with a short list of abbreviations let through.
+- **Declined remarks are kept as hashes** of the text and of the quote. They block only a doubtful proposal; the same thing said as a clear rule is saved.
+- **Softer wording nudges too** ("we should", "I prefer", "would be nicer"): the first live run showed that without it Haiku does not call `remember` for a vague remark, and then no form opens. The Stop reminder is kept to strong wording.
+- **Forms of the `why: form` setting do not count** towards the three per session.
+- **Any save settles the pending remark with the same text.**
+- **Session start tells the person how many remarks wait** (a `systemMessage`, on startup and clear only).
+- **Review drops** a waiting remark whose path is gone or whose text is known by now, and says so.
 
 Open points for the owner:
 
-- The two notes in [REVIEW_NOTES.md](./REVIEW_NOTES.md): a menu or a small TUI to manage facts in place of the `To undo: "forget f-…"` line, and the short-paste gap above. Both wait for the owner.
+- The two notes in [REVIEW_NOTES.md](./REVIEW_NOTES.md). The first (a menu to manage facts) is closer now: `/facts:review` shows that a tool can walk a list with forms, and the same could serve "forget".
+- Two sessions at once in one checkout still wipe each other's typed text (M0 decision, see the M1 notes in git history).
+- Context from PreToolUse arrives with the tool result; M6 is what stops a wrong call.
+- `forget` still writes `fact.retired` with source `inferred`.
 
-- **Two sessions at once in one checkout.** SessionStart deletes the session data of every other session (an M0 decision). A second Claude Code window on the same project therefore wipes the first one's typed text, and its later `remember` calls are refused for earlier prompts. A fix would be to delete only session folders older than a day or so.
-- Context from PreToolUse arrives with the tool result. A folder rule that first comes up on an Edit is seen after that edit. Reading usually comes first, and a path named in the request brings the rule up before any tool runs; M6 is what stops a wrong call.
+For M3:
 
-For M2:
+- `gate.admit` refuses a quote with a temporary word; M3 turns that into a lifetime. `remember` needs the `lifetime` argument, the form needs its lifetime field (`_ask` and `_settle` in `server.py`), and `gate.nudge_word` should then nudge on temporary wording too (now it stays silent).
+- `fact.confirmed` already carries `lifetime` in the schema and the fold.
+- A session-only fact needs the sweep at SessionStart; `dispatcher.handle` is where it goes, before recall.
+- Pending remarks carry `lifetime` in their stored fields (`pending.FIELDS`).
 
-- `gate.admit` returns `active`, `duplicate` or `refuse`. M2 adds `ask` and `pending`: the doubtful branches are the "passing remark" refusal and a quote that does not verify (that one stays refused). The server must then keep reading stdin while a form is open; the probe's `elicit()` shows how.
-- The capture nudge belongs in `dispatcher.handle` under UserPromptSubmit, next to `gate.save_prompt`; `gate.is_directive` already spots the wording. Stop is routed nowhere yet.
-- `/facts:review` needs `skills/review/SKILL.md` and a `review` tool.
-- The one-sentence check and the reason check are not built; the exact-duplicate check is.
-- `lifetime.py` holds only `TEMPORARY`; M3 builds the rest and lifts the M1 refusal.
+Kept from earlier sessions, still true:
 
-Kept from the M0 session, still true:
-
-- `Store.append(type, fact=..., session=..., source=..., **fields)` is the only way to add an event; `Store.write_local` and `Store.session_file` are for everything under `local/`. Both raise `secrets.SecretRefused` (reasons, never the value) and `append` raises `InvalidEvent`.
+- `Store.append(type, fact=..., session=..., source=..., **fields)` is the only way to add an event; `Store.write_local`, `Store.delete_local` and `Store.session_file` are for everything under `local/`. Both writers raise `secrets.SecretRefused` (reasons, never the value) and `append` raises `InvalidEvent`.
 - Retiring a replacement brings the replaced fact back. M4 should confirm this is the undo the owner wants, and decide what happens when a replacement expires (now: the old fact stays replaced).
 - Runtime is Python; marketplace owner name is Bruce Forte; `source` has the fourth value `system`.
+- Temporary remarks are refused until M3; "remember" and "do not" are directive words; a folder the person named must be a `paths` matcher; `.facts/` is invisible until it holds a fact; the seen-record resets at every SessionStart but `resume`; quote comparison ignores case and backticks.

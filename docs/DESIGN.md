@@ -2,7 +2,7 @@
 
 The design as it stands on 2026-12-06, with every later amendment folded in. Read this before building. It says what was decided, not why; the reasons and the evidence are in [research/ideas-vs-requirements.md](./research/ideas-vs-requirements.md) and the files it links. The build order is in [ROADMAP.md](./ROADMAP.md). If this file and a research file disagree, this file is the newer one.
 
-Milestones M0 and M1 are built: the launcher, the dispatcher, the store, the event schema, the secret check, the MCP server with `remember`, `list` and `forget`, the quote check, and recall. The rest is not. Parts marked "verified" were checked in a running Claude Code 2.1.337 on Linux ([research/prototype-results.md](./research/prototype-results.md)); the rest is design.
+Milestones M0, M1 and M2 are built: the launcher, the dispatcher, the store, the event schema, the secret check, the MCP server with `remember`, `list`, `forget` and `review`, the quote check, recall, the form for doubtful remarks, the pending list, the capture nudge and the one setting. The rest is not. Parts marked "verified" were checked in a running Claude Code 2.1.337 on Linux ([research/prototype-results.md](./research/prototype-results.md)); the rest is design.
 
 ## What it is
 
@@ -30,6 +30,7 @@ store: one write function -> secret check -> schema check -> .facts/
 - **Strategies**: one per fact kind, four operations: `admit(candidate)` gives active, pending, ask or refuse; `match(event, facts)` gives the facts relevant to an event; `render(facts, budget)` gives the text to inject; `enforce(event, facts)` gives allow or deny with a reason. The MVP ships `RulesStrategy` for the kinds decision, rule and lesson. Guidelines and ontologies are later strategies and must need no change to the dispatcher or the store.
 - **MCP server**: stdio, standard library, started through the launcher (`run.sh mcp-server`, so with the same `python3 -I -B`), `alwaysLoad`. Without `python3` it does not start, and the SessionStart warning has said why. Guidance for Claude sits in its `instructions` string (verified: it reaches Claude even when tools are deferred). It must answer unknown methods with an error; Claude Code sends `server/discover` before `initialize` (verified).
 - **Store**: an append-only JSONL event log. Current facts are a fold of the log.
+- **Settings**: `userConfig` options in `plugin.json`, asked for when the plugin is installed. Claude Code gives them to hook processes only (`CLAUDE_PLUGIN_OPTION_<KEY>`), not to the MCP server, so the PreToolUse hook passes them on in the note it leaves for each call. One option so far: `why`, see "The gate", point 7.
 
 ## Files in the user's project
 
@@ -40,11 +41,12 @@ store: one write function -> secret check -> schema check -> .facts/
   .gitattributes     events.jsonl merge=union   (verified: merge and rebase keep both sides)
                      FACTS.md merge=union       (it is rebuilt from the log at the next SessionStart)
   .gitignore         local/
-  local/             this checkout only: pending facts, declined facts, errors.log, and
-    session/<id>/    prompts of the session, failure evidence, recall state
+  local/             this checkout only: pending.jsonl, declined.jsonl, errors.log, and
+    session/<id>/    prompts of the session, failure evidence, recall state, the turn's nudge
+                     state, the count of forms shown
 ```
 
-Session data in `local/session/` is deleted at session end, and at the next session start for every session but the current one (a resumed or compacted session keeps its own). Pending and declined facts stay.
+Session data in `local/session/` is deleted at session end, and at the next session start for every session but the current one (a resumed or compacted session keeps its own). Pending and declined facts stay. A pending remark is kept in `local/pending.jsonl` with its checked fields and is in the log only once the person accepted it; a declined one is kept in `local/declined.jsonl` as hashes of its text and of the quote, nothing readable.
 
 `.facts/` is created by the first write, not before. The first write is usually the typed text of the first prompt, which is local data. So that a project is not marked by a session in which nothing was remembered: while `.facts/` holds only local data its `.gitignore` is `*` and git does not see the folder; the first shared file (the log) rewrites it to `local/` and adds `.gitattributes`; and at session end a `.facts/` with no log and no file under `local/` is removed.
 
@@ -73,7 +75,7 @@ All of these are set by plugin code, never by Claude.
 | `type` | Extra fields | Meaning |
 | :- | :- | :- |
 | `fact.added` | full fact, see below; optional `supersedes` | a new fact, or the replacement of an old one |
-| `fact.confirmed` | `text` if edited, `lifetime` if changed | a pending fact was accepted in the form |
+| `fact.confirmed` | `text` if edited, `lifetime` if changed, `reason` if added | a pending fact was accepted in the form; or a reason was added to a fact that had none |
 | `fact.retired` | `reason` | ended by a person |
 | `fact.expired` | `reason` (the condition that was met) | ended by its lifetime |
 | `fact.violated` | `tool`, `matched` | a tool call hit the rule's matcher |
@@ -111,7 +113,7 @@ A PreToolUse hook answers `allow` for the plugin's own tools. Without it every c
 
 **Which session a call belongs to.** The server is one process for the whole run of Claude Code and is not told the session id, which changes on `/clear`. The same PreToolUse hook therefore leaves a note in the session's folder, named by a hash of the call's arguments, with the session id and whether the call came from a subagent. The server computes the same hash and reads the note (verified: the arguments arrive unchanged). With no note and exactly one live session in the checkout, that session is taken; otherwise the session is unknown and no quote verifies.
 
-Built in M1: `text`, `kind`, `quote`, `reason`, `matchers` (`paths`, `commands`, `keywords`) and `always`. Every M1 fact is permanent. `list` takes optional words to narrow by; `forget` takes a fact id and writes `fact.retired` with source `inferred`.
+Built so far: `text`, `kind`, `quote`, `reason`, `matchers` (`paths`, `commands`, `keywords`) and `always`. Every fact is permanent until M3. `review` takes nothing and walks the pending list. `list` takes optional words to narrow by; `forget` takes a fact id and writes `fact.retired` with source `inferred`.
 
 ## The gate: keeping non-facts out
 
@@ -120,27 +122,31 @@ The gate's purpose is that nothing is stored that the user did not say or that d
 1. **What the person typed.** One shared function, used by every hook. From the UserPromptSubmit `prompt` it removes system and hook wrappers and `<pasted_content id="...">` blocks (verified wrapper), and it ignores prompts that begin with a tag such as `<task-notification>` (verified: the hook fires for those) and payloads that carry an `agent_id` (verified field). When unsure, the text was not typed.
 2. **Quote check.** Both sides are normalised (Unicode NFC, straight quotes, backticks dropped, collapsed whitespace, case ignored). The quote must be found in the typed text of this session, be at least three words long, and share a content word with the fact text.
 3. **Clear or doubtful.** Clear means: the quote verifies, and it contains a directive word (always, never, must, don't, do not, we use, from now on, remember) and shares a content word with the fact. Everything else is doubtful.
-4. **Tiers.** A clear fact is active at once, with a one-line notice and an undo. A doubtful fact opens the form. Until the form is built (M2) a doubtful fact is refused with a hint, and until lifetimes are built (M3) so is a quote with a temporary word.
+4. **Tiers.** A clear fact is active at once, with a one-line notice and an undo. A doubtful fact opens the form. Doubtful means here: the quote verifies but holds no directive word. A quote that does not verify is refused, never asked about. Until lifetimes are built (M3) a quote with a temporary word is refused with a hint.
 5. **Lessons.** A lesson is active when it cites `lesson.evidence` events the hooks recorded: the same check, by command name, failed and then passed, with an edit or a command change in between, inside a bounded window. Permission denials and look-only commands do not count. Without evidence, the form.
-6. **Subagents.** Nothing is captured from a subagent. `remember` from a subagent gives a pending fact at best.
-7. **Stored form.** One sentence; a reason present or asked for; not a duplicate; has a matcher or is always-on, otherwise refused with a hint. At most 10 always-on facts. If the quote names a folder or file of the project with a slash (`api/`), the fact must carry a `paths` matcher, otherwise it is refused with a hint: without this a folder rule was saved with keywords only and came up everywhere (seen in a live run).
+6. **Subagents.** Nothing is captured from a subagent. `remember` from a subagent gives a pending fact at best: if the quote verifies against what the person typed in the main conversation it goes to the pending list, with no form.
+7. **Stored form.** One sentence (nothing may follow the first full stop; `e.g.` and the like do not count); a reason present or asked for; not a duplicate; has a matcher or is always-on, otherwise refused with a hint. At most 10 always-on facts. If the quote names a folder or file of the project with a slash (`api/`), the fact must carry a `paths` matcher, otherwise it is refused with a hint: without this a folder rule was saved with keywords only and came up everywhere (seen in a live run).
+
+**The reason.** If the quote itself holds a reason (because, so that, in order to, otherwise) and `reason` is empty, the call is refused until Claude passes it. If the person gave none, the setting `why` decides (owner's decision, 2026-12-07): `save`, the default, keeps the rule without asking; `ask` keeps it and tells Claude to ask why once; `form` opens the form, which has a Why field, before the rule is kept. In every mode the form has the Why field, and a reason given later in the same session is added to the fact: `remember` with the same text and a reason writes `fact.confirmed` with `reason`.
 
 ## The form
 
-A doubtful fact is confirmed with an MCP elicitation form opened by the server (verified: fields are editable and the answer goes straight to the server). Fields: the fact text, editable, and a lifetime choice.
+A doubtful fact is confirmed with an MCP elicitation form opened by the server (verified: fields are editable and the answer goes straight to the server). Fields: the fact text, editable, and an optional why. The lifetime choice joins them in M3, when lifetimes exist. The message shows the person's own words and where the fact would apply.
 
-- Accept: saved with the edited text.
+- Accept: saved with the edited text. The log gets two events: `fact.added` with tier `pending` and the final text, then `fact.confirmed`, so the log shows that a person said yes. An edit that cannot be stored (two sentences, over 200 characters, a secret) leaves the remark pending.
 - Decline: not saved, and not offered again.
-- Escape: later. The fact goes to the pending list. (Assumed to return `cancel`; a person has not tried it.)
+- Escape: later. The fact goes to the pending list. (The owner's M2 demo showed this works. The server treats every answer that is not a clear accept or decline as later, so it does not depend on what exactly Escape returns.)
 
-At most three unsolicited forms per session; after that doubtful facts go straight to pending. Forms the user asks for do not count. A "yes" is bound to a hash of the exact text shown.
+At most three unsolicited forms per session; after that doubtful facts go straight to pending, as they do when the client offers no forms. Forms the user asks for do not count: those of `/facts:review`, and those of the `why: form` setting. The yes cannot be moved to another text: the answer carries the text itself and comes straight to the server. A declined remark is refused when it is proposed again as a doubtful one; said again as a clear rule it is saved.
 
-`/facts:review` walks pending and stale facts with the same form.
+While a form is open the server keeps reading: it answers pings, queues other requests, and closes the form as later when Claude Code cancels the tool call.
+
+`/facts:review` (a skill that tells Claude to call the `review` tool) walks the pending list with the same form, oldest first; stale facts join in M7. Escape stops the walk. A remark whose path no longer exists, or that is known by now, is dropped with a line saying so. SessionStart tells the person how many remarks wait.
 
 ## Capture
 
-- UserPromptSubmit spots decision wording in typed text and adds a nudge to call `remember`.
-- Stop checks once per turn: nudged and no call, one reminder (verified: Stop context continues the turn).
+- UserPromptSubmit spots decision wording in typed text and adds a nudge to call `remember`: the directive words, and softer wording such as "we should", "I prefer", "would be nicer". Text with a temporary word is not nudged.
+- Stop checks once per turn: nudged and no `remember` call (a refused call counts as a call), one reminder (verified: Stop context continues the turn). Only for strong wording (always, never, must, we use, from now on, remember) in a sentence that is not a question: "do not run it" and "do we always squash?" are too often one-offs to be worth an extra turn.
 - After a fail-then-pass, a nudge to record a lesson.
 
 ## Recall

@@ -4,7 +4,7 @@ Design decisions and their reasons: [research/ideas-vs-requirements.md](./resear
 
 ## MVP
 
-Plan written 2026-12-06. Built so far: M0 and M1. Scope: the six acceptance rows and the no-secrets rule from [INSTRUCTIONS.md](./INSTRUCTIONS.md), one fact type handled by `RulesStrategy`. Platforms: Linux and macOS, interactive sessions, Python 3.9 or newer.
+Plan written 2026-12-06. Built so far: M0, M1 and M2. Scope: the six acceptance rows and the no-secrets rule from [INSTRUCTIONS.md](./INSTRUCTIONS.md), one fact type handled by `RulesStrategy`. Platforms: Linux and macOS, interactive sessions, Python 3.9 or newer.
 
 ### How the work is cut
 
@@ -32,6 +32,8 @@ solution/
   facts/
     dispatcher.py                hook event -> strategies -> inject or deny
     server.py                    MCP server: remember, list, forget, review, form
+    pending.py                   the pending and declined lists, the count of forms
+    settings.py                  the plugin's userConfig options
     store.py                     the one function that writes; fold of the log
     schema/events.schema.json    the event format (draft-07), source of truth
     typed.py                     what the person typed (no wrappers, no pastes)
@@ -87,12 +89,13 @@ In the user's project, and nowhere else:
 - Recall: always-on facts at SessionStart (also after compaction), matching facts on UserPromptSubmit and on PreToolUse, with the agreed budget, ranking and once-per-session rule. Matchers: `paths`, `commands`, `keywords`.
 - Demo: in session A say "we use pnpm, never npm" and "in `api/` handlers return Result, never throw, because the client retries on 500". Start session B: asked to install a package, Claude uses pnpm and can say who decided it, when and why. Editing a file in `api/` brings up the second rule; editing elsewhere does not.
 
-**M2. Keeping non-facts out.** Strengthens row 1; delivers the gate.
+**M2. Keeping non-facts out.** Built 2026-12-07; the owner ran the demo the same day and it passed, with no review notes. Strengthens row 1; delivers the gate.
 
 - Capture nudge on decision wording in typed text; one reminder from the Stop hook when a nudged turn ended with no `remember` call.
 - The elicitation form for doubtful facts: Accept, Decline, Escape as decided; cap of three per session; declined facts remembered so they are not offered again.
 - Pending list in `local/`; `/facts:review` walks pending facts with the same form.
 - Mechanical checks on the stored form: a reason is present or asked for, the text is one sentence, no duplicate.
+- Added on the owner's word (2026-12-07): the plugin setting `why` (`save`, `ask`, `form`) for a rule that comes with no reason; default `save`.
 - Demo: state a clear rule in passing without asking to save it; it is saved with a one-line notice. Say something vague; the form appears. Press Escape; the fact shows up in `/facts:review`. Ask Claude to remember something you never said; it is refused.
 
 **M3. Rules that end.** Row: "Know when a rule stops applying", first half.
@@ -147,7 +150,7 @@ Cut from the end, in this order: the soft "content changed" note and rename foll
 
 ### Known risks
 
-- Escape on the elicitation form was not tried in an interactive session; M2 checks it first.
+- Escape on the elicitation form: the owner's M2 demo showed it keeps the remark for later. The raw answer was not looked at; the code treats anything but accept and decline as later.
 - Hooks were never run under Python 3.9 inside Claude Code; `make test39` covers the code, not the launch.
 - A rule without a mechanical matcher can be reminded but not counted or blocked. The README must say so.
 - No deadline is recorded here. The order above assumes the earliest rows matter most if time is short.

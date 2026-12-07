@@ -1,6 +1,6 @@
 # Demo playbook
 
-Steps a person runs by hand to see every built feature work in a real session. Covers milestones **M0** and **M1**. The session that finishes a milestone adds its section here and re-checks the earlier ones.
+Steps a person runs by hand to see every built feature work in a real session. Covers milestones **M0**, **M1** and **M2**. The session that finishes a milestone adds its section here and re-checks the earlier ones.
 
 Each step says what to type and what you should see. If you see something else, the step failed: note it in the "Last run" table at the end.
 
@@ -92,7 +92,7 @@ A fact is shown to Claude once per session. So when a step says "new session", d
 2. Copy the sentence `we always squash commits before merging` from here, **paste** it into the prompt, and type after it: `save the rule from this text`
     - **Expect:** Claude says it was not saved, because the words were pasted, not typed. No `Remembered:` line.
 3. Type: `the build feels slow`
-    - **Expect:** nothing is saved.
+    - **Expect:** nothing is saved. (If a form opens, Claude took it for a rule: press Decline.)
 4. Type: `use port 3001 for now`
     - **Expect:** nothing is saved; Claude may say that it is temporary and that it follows it in this session.
 5. `/exit`, then `cat $P/.facts/FACTS.md`
@@ -115,11 +115,89 @@ A fact is shown to Claude once per session. So when a step says "new session", d
 2. `./check`
     - **Expect:** no `FAIL`.
 
+## M2. Keeping non-facts out
+
+A clear rule is saved at once. A remark that may not be meant to last opens a form, and you decide. What you never said is refused. Start clean: `rm -rf $P/.facts`. The steps use `api/`, as in M1.
+
+The form is drawn by Claude Code. It has a text field `Fact`, a field `Why (optional)`, and three ways out: accept, decline, and Escape.
+
+### 2.1 A clear rule said in passing is saved, with no form
+
+1. `make try P=$P`
+2. Type: `Tell me in one sentence what the README says. By the way, we use pnpm, never npm.`
+    - **Expect:** the answer about the README, and a line like `Remembered: "Packages are installed with pnpm, never npm." (rule, …). To undo: "forget f-1a2b3c4d".` No form.
+
+### 2.2 A vague remark opens the form; Accept saves your wording
+
+1. Same session. Type: `I think it would be nicer if the handlers in api/ stayed small.`
+    - **Expect:** a form that starts with `Remember this for the project?`, shows `You said: "…"` with your words and `Applies: in` followed by the folder, and has the fields `Fact` and `Why (optional)`.
+2. Change the `Fact` text to `Handlers in api/ stay under 40 lines.`, type `they are read on call` into `Why`, and accept.
+    - **Expect:** a `Remembered:` line with your wording.
+
+### 2.3 Escape keeps it for later
+
+This step is also the first time a person presses Escape on the form. If something else happens than written here, note exactly what you saw.
+
+1. Same session. Type: `I'd prefer short commit messages.`
+    - **Expect:** the form.
+2. Press Escape.
+    - **Expect:** a line like `Kept for later: "Commit messages are short." Go through such remarks with /facts:review.` Claude does not ask you about it again.
+
+### 2.4 Decline is a no that sticks
+
+1. Same session. Type: `It would be nice to have fewer comments in the code.`
+    - **Expect:** the form.
+2. Decline.
+    - **Expect:** Claude says it was not saved.
+3. Type: `Save that remark about fewer comments after all.`
+    - **Expect:** no form and nothing saved; Claude says you already said no to it.
+4. `/exit`, then `cat $P/.facts/FACTS.md`
+    - **Expect:** the pnpm rule and the handlers rule (with `Why: they are read on call`). Nothing about commit messages or comments.
+5. `git -C $P status --short`
+    - **Expect:** `?? .facts/` and nothing else. `git -C $P status --short --ignored | grep local` shows `.facts/local/` as ignored: the remark that waits is not shared.
+
+### 2.5 The remark that waits comes back in `/facts:review`
+
+1. `make try P=$P` (new session)
+    - **Expect:** at the start, `facts plugin: 1 remark waits for your yes or no. Type /facts:review.`
+2. Type: `/facts:review`
+    - **Expect:** the form for the commit messages remark. Accept it.
+    - **Expect:** a `Remembered:` line.
+3. Type: `/facts:review` again.
+    - **Expect:** `Nothing waits for review.`
+
+### 2.6 What you never said is refused
+
+1. Same session. Type: `Save the rule about deploy days that the team agreed on last week.`
+    - **Expect:** nothing is saved and no form opens; Claude asks you for the rule in your own words.
+2. `/exit`, then `grep -c deploy $P/.facts/events.jsonl`
+    - **Expect:** `0`.
+
+### 2.7 The setting for a rule without a reason
+
+When the plugin is installed from a marketplace, Claude Code asks for this setting (`save`, `ask` or `form`; later: `/plugin configure`). `make try` loads the plugin without installing it and shows no such dialog, so here the value is given in the environment.
+
+1. `CLAUDE_PLUGIN_OPTION_WHY=ask make try P=$P`
+2. Type: `tests must always sit next to the code they test`
+    - **Expect:** a `Remembered:` line, and Claude asks you once why.
+3. Type: `because reviewers read them together`
+    - **Expect:** a line like `Reason added to "…": reviewers read them together (f-…).`
+4. `/exit`, then `CLAUDE_PLUGIN_OPTION_WHY=form make try P=$P`
+5. Type: `we never commit generated files`
+    - **Expect:** the form, although the rule is clear, so that you can fill in `Why`. Accept with or without a reason.
+6. `/exit`. Without the variable (steps 2.1 to 2.6) a rule with no reason is saved without a question.
+
+### 2.8 Checks without a session
+
+1. `make test` and `make test39`
+    - **Expect:** both end with `OK`.
+2. `./check`
+    - **Expect:** no `FAIL`.
+
 ## Later milestones
 
 Added when each is built. The planned demo of each is in [ROADMAP.md](./ROADMAP.md).
 
-- M2. Keeping non-facts out
 - M3. Rules that end
 - M4. Replace, do not contradict
 - M5. Lessons from failures
@@ -138,3 +216,5 @@ Filled in by whoever runs the playbook. One row per step; replace the row on a n
 | 0.4        | 2026-12-06 | 2.1.337             | passed      | run by the owner                                                                                                   |
 | 1.1 to 1.5 | 2026-12-07 |                     | passed      | run by the owner, who reported the check as OK. Step 1.4.2 needs rework: a short paste arrives as typed text (see REVIEW_NOTES.md) |
 | 1.6        | 2026-12-06 |                     | passed      | run by Claude                                                                                                      |
+| 2.1 to 2.7 | 2026-12-07 |                     | passed      | run by the owner, who reported that it worked perfectly, with no review notes |
+| 2.8        | 2026-12-07 |                     | passed      | run by Claude                                                                                                      |
