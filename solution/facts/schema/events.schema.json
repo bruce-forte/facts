@@ -654,6 +654,15 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 300
+            },
+            "at": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{7,64}$",
+              "description": "the commit the branch stood at when the fact was saved; set by the plugin"
+            },
+            "new": {
+              "type": "boolean",
+              "description": "true when the branch had no commit of its own yet at that time"
             }
           },
           "required": [

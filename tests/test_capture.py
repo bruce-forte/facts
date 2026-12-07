@@ -329,7 +329,10 @@ class Nudge(FormCase):
         self.assertIn('it says "we use"', text)
         self.assertIn("call `remember` now", text)
         self.assertEqual(self.say("read the README and tell me what this is"), "")
-        self.assertEqual(self.say("use port 3001 for now, never 3000"), "")
+        text = self.say("use port 3001 for now, never 3000")
+        self.assertIn('this message says "for now"', text)
+        self.assertIn("`lifetime`", text)
+        self.assertEqual(self.context(self.hook("Stop", "A")), "")
         self.assertEqual(self.say('<task-notification>we always squash</task-notification>'), "")
 
     def test_one_reminder_when_a_nudged_turn_ends_without_a_call(self):

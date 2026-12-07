@@ -353,15 +353,22 @@ class Store(object):
 
     # ---- who and where --------------------------------------------------------
 
-    def _git_output(self, *arguments):
+    def git_run(self, *arguments):
+        """(exit code, output) of a git command in the project; the code is None when git did not run."""
         if arguments not in self._git:
             try:
                 done = subprocess.run(("git",) + arguments, cwd=self.project, stdout=subprocess.PIPE,
                                       stderr=subprocess.DEVNULL, timeout=3, universal_newlines=True)
-                self._git[arguments] = done.stdout.strip() if done.returncode == 0 else ""
+                self._git[arguments] = (done.returncode, done.stdout.strip())
             except (OSError, subprocess.SubprocessError):
-                self._git[arguments] = ""
+                self._git[arguments] = (None, "")
         return self._git[arguments]
+
+    def _git_output(self, *arguments):
+        code, output = self.git_run(*arguments)
+        return output if code == 0 else ""
+
+    git = _git_output
 
     def files(self, limit=50000):
         """Project-relative paths of the project's files: git's list, else a walk."""

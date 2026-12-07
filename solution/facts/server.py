@@ -31,6 +31,12 @@ INSTRUCTIONS = (
     "small form, so do not ask them yourself. If `remember` refuses, do what its hint says; never reword "
     "the quote to get past it.\n"
     "\n"
+    "Facts that end. When the person sets how to work for a while (\"use port 3001 for now\", \"leave "
+    "`pricing/` alone until the redesign branch is merged\"), call `remember` too, with a `lifetime` that says "
+    "when it ends. With no stated end, leave `lifetime` out: the fact then holds for this session only. The "
+    "plugin ends such facts by itself and tells the person. When a session starts with a question about a "
+    "fact whose end the plugin cannot check, put it to the person once, and call `forget` if it has ended.\n"
+    "\n"
     "Recall. Facts come back by themselves: the always-on ones at session start, the others when a "
     "request, a file or a command matches. They state what holds in this project. When you act on one, "
     "you can say who decided it, when and why. Call `list` when the person asks what is known, "
@@ -80,6 +86,32 @@ TOOLS = [
                 },
                 "always": {"type": "boolean",
                            "description": "true only when the fact matters in nearly every task. At most 10."},
+                "lifetime": {
+                    "type": "object",
+                    "description": "When the fact ends. Leave out for a fact that lasts, and for a temporary "
+                                   "remark with no stated end (it then holds for this session). Give it when "
+                                   "the person said until when: {type: 'until-branch-merged', value: "
+                                   "'redesign'}, {type: 'until-date', value: '2027-01-31'}.",
+                    "properties": {
+                        "type": {"type": "string",
+                                 "enum": ["permanent", "session", "until-date", "until-branch-merged",
+                                          "until-branch-deleted", "until-path-gone", "until-text-gone", "ask"],
+                                 "description": "session: until the next session starts. until-date: through "
+                                                "that day. until-branch-merged, until-branch-deleted: a git "
+                                                "branch of this checkout. until-path-gone: a file or folder "
+                                                "is removed. until-text-gone: a text, such as a TODO marker, "
+                                                "no longer stands in the code. ask: any other condition; the "
+                                                "person is asked at session start whether it has happened."},
+                        "value": {"type": "string", "maxLength": 300,
+                                  "description": "The date as YYYY-MM-DD, the branch name, the path, the exact "
+                                                 "text, or for ask the condition in words ('the vendor has "
+                                                 "answered'). None for permanent and session."},
+                        "path": {"type": "string", "maxLength": 300,
+                                 "description": "For until-text-gone only: the file or folder to look in."},
+                    },
+                    "required": ["type"],
+                    "additionalProperties": False,
+                },
             },
             "required": ["text", "kind", "quote"],
         },
@@ -198,18 +230,28 @@ def _clip(text, limit):
     return text if len(text) <= limit else text[:limit - 1] + u"…"
 
 
-def _ask(fact):
-    """Show the person the form for one remark. Returns the wire's answer."""
-    from facts import render
+AGAIN = {"type": "permanent"}
 
-    text = "\n".join([
-        "Remember this for the project?",
-        "",
-        'You said: "%s"' % _clip(fact.get("quote", ""), 300),
-        "Applies: %s" % render.scope_of(fact).lower(),
-        "",
-        "Accept keeps it. Decline drops it for good. Escape leaves it for /facts:review.",
-    ])
+
+def _ask(fact, note="", offer=None):
+    """Show the person the form for one remark. Returns the wire's answer.
+
+    `offer` is the lifetime the form proposes when it is not the fact's own:
+    a session-only remark said again is offered for good.
+    """
+    from facts import lifetime, render
+
+    lines = ["Remember this for the project?", "", 'You said: "%s"' % _clip(fact.get("quote", ""), 300),
+             "Applies: %s" % render.scope_of(fact).lower()]
+    if note:
+        lines.append(note)
+    lines.extend(["", "Accept keeps it. Decline drops it for good. Escape leaves it for /facts:review."
+                  if offer is None else
+                  "Accept keeps it as set under Holds. Decline or Escape keeps it for this session only."])
+    text = "\n".join(lines)
+    holds = {"type": "string", "title": "Holds", "description": "How long it holds.",
+             "enum": [label for label, _ in lifetime.choices(fact.get("lifetime"))],
+             "default": lifetime.label(offer or fact.get("lifetime") or lifetime.PERMANENT)}
     why = {"type": "string", "title": "Why (optional)", "description": "The reason, if there is one.",
            "maxLength": 300}
     if fact.get("reason"):
@@ -217,17 +259,17 @@ def _ask(fact):
     return WIRE.ask(text, {"type": "object", "properties": {
         "text": {"type": "string", "title": "Fact", "description": "One sentence. Edit the wording if needed.",
                  "default": fact["text"], "maxLength": 200},
-        "why": why}, "required": ["text"]})
+        "why": why, "holds": holds}, "required": ["text"]})
 
 
-def _settle(store, fact, source, session, answer, waiting=None):
+def _settle(store, fact, source, session, answer, waiting=None, offer=None):
     """Do what the person answered in the form. Returns (outcome, line).
 
     Outcome: `saved`, `declined`, `later` (they pressed Escape, or no form could
     open) or `invalid` (their edit cannot be stored; the remark waits as it was).
     `waiting` is the pending item when the remark came from the review list.
     """
-    from facts import gate, pending, render, secrets, store as store_module
+    from facts import gate, lifetime, pending, render, secrets, store as store_module
 
     action = answer.get("action")
     if action == "accept":
@@ -235,6 +277,9 @@ def _settle(store, fact, source, session, answer, waiting=None):
         text = content.get("text")
         text = " ".join(text.split()) if isinstance(text, str) and text.strip() else fact["text"]
         final = dict(fact, text=text, tier="pending")
+        # No choice in the answer means what the form proposed.
+        chosen = dict(lifetime.choices(fact.get("lifetime"))).get(content.get("holds"))
+        final["lifetime"] = chosen or offer or fact.get("lifetime") or dict(lifetime.PERMANENT)
         if isinstance(content.get("why"), str):
             final.pop("reason", None)
             if content["why"].strip():
@@ -282,7 +327,7 @@ def _later(store, fact, source, session, why):
 
 
 def remember(arguments):
-    from facts import gate, pending, render, secrets, settings, store as store_module, strategies
+    from facts import gate, lifetime, pending, render, secrets, settings, store as store_module, strategies
 
     store = _store()
     kind = arguments.get("kind")
@@ -293,11 +338,15 @@ def remember(arguments):
         if arguments.get(name) is not None and not isinstance(arguments[name], str):
             raise Refused("Not saved. %s must be text." % name)
     session, agent = gate.find_call(store, arguments)
+    known = [fact for fact in store.facts().values() if fact.get("kind") in strategy.kinds]
     context = {
         "typed": gate.prompts(store, session) if session else [],
-        "facts": [fact for fact in store.current() if fact.get("kind") in strategy.kinds],
+        "facts": [fact for fact in known if fact["status"] == "active"],
         "files": store.files(),
         "agent": agent,
+        "store": store,
+        "ended": [fact for fact in known if fact["status"] == "expired"
+                  and (fact.get("lifetime") or {}).get("type") == "session"],
     }
     decision = strategy.admit(arguments, context)
     if decision.tier == "duplicate":
@@ -316,7 +365,13 @@ def remember(arguments):
                                                         "and this call came from a subagent")
         why = settings.why(gate.call_settings(store, arguments).get("why"))
         if decision.tier == "active":
-            if why == "form" and "reason" not in fact and WIRE.can_ask():
+            again = None
+            if decision.again and WIRE.can_ask() and pending.form_allowed(store, session):
+                # Said for one session before, and now again: maybe it is meant to last.
+                again = _ask(fact, "You said this in an earlier session too.", offer=AGAIN)
+            if again is not None and again.get("action") == "accept":
+                outcome, line = _settle(store, fact, source, session, again, offer=AGAIN)
+            elif again is None and why == "form" and "reason" not in fact and WIRE.can_ask():
                 # The person chose to be asked for the why of every rule: their form, not counted.
                 outcome, line = _settle(store, fact, source, session, _ask(fact))
             else:
@@ -340,7 +395,7 @@ def remember(arguments):
             if not pending.form_allowed(store, session):
                 return _later(store, fact, source, session, "%d forms were already shown in this session"
                               % pending.FORM_LIMIT)
-            outcome, line = _settle(store, fact, source, session, _ask(fact))
+            outcome, line = _settle(store, fact, source, session, _ask(fact, decision.hint))
     except secrets.SecretRefused as error:
         raise Refused("Not saved: the text holds %s. Nothing that holds a secret is kept. Say the fact "
                       "without the value." % ", ".join(error.reasons))
@@ -414,7 +469,7 @@ def forget(arguments):
 
 def review(arguments):
     """Walk the waiting remarks, one form each. Escape stops the walk; the rest keep waiting."""
-    from facts import gate, pending, typed
+    from facts import gate, lifetime, pending, typed
 
     store = _store()
     waiting = pending.items(store)
@@ -431,13 +486,19 @@ def review(arguments):
         fact = item["fact"]
         # The project may have moved on since the remark was made.
         _, hint = gate.check_matchers(fact.get("matchers"), store.files())
-        if hint or typed.normalise(fact["text"]).rstrip(".") in known:
+        life = fact.get("lifetime") if isinstance(fact.get("lifetime"), dict) else None
+        over = life is not None and (
+            lifetime.check(life, store)[1] is not None
+            or (life.get("type") == "session" and item.get("session", "") != (session or "")))
+        if hint or over or typed.normalise(fact["text"]).rstrip(".") in known:
             pending.remove(store, item["id"])
             left -= 1
             lines.append('Dropped: "%s". %s' % (
                 fact["text"], "It names a path that is no longer in the project." if hint
-                else "It is already known."))
+                else "Its time is over." if over else "It is already known."))
             continue
+        if life is not None:
+            fact = dict(fact, lifetime=lifetime.check(life, store)[0])
         answer = _ask(fact)
         outcome, line = _settle(store, fact, item.get("source") or "user-quote", session, answer, waiting=item)
         if outcome == "later":

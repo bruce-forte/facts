@@ -26,6 +26,15 @@ NUDGE = ("facts plugin: this message may state something that holds beyond this 
          "is a lasting rule, decision or preference of the project, call `remember` now with the person's "
          "exact words, before other work; when unsure, call it too, and the plugin asks the person. If it is "
          "a one-off request, do nothing.")
+FOR_A_WHILE = ("facts plugin: this message says \"%s\". If it sets how to work in this project for a while, "
+               "not only what to do in this one task, call `remember` now with the person's exact words and a "
+               "`lifetime` that says when it ends; when they stated no end, leave `lifetime` out and it holds "
+               "for this session. If it is a one-off request, do nothing.")
+ENDED = "facts plugin: these facts ended by themselves and no longer hold:"
+QUESTIONS = ("facts plugin: these facts hold until something the plugin cannot check. In your next reply, ask "
+             "the person about each in one line. If one has ended, call `forget` with its id and say why; "
+             "otherwise leave it and do not ask again in this session.")
+SHOWN = 5
 REMINDER = ("facts plugin: the person's last message read like a lasting rule (it says \"%s\") and `remember` "
             "was not called in this turn. If it is one, call `remember` now. If it was only about this task, "
             "end the turn and do not mention this note.")
@@ -75,23 +84,42 @@ def _recall(event, hook_event, store, session, agent=None):
 
 def handle(event, payload, store):
     """Route one hook event. Returns the hook answer as a dict, or None."""
-    from facts import gate, pending, recall, settings, typed
+    from facts import gate, lifetime, pending, recall, render, settings, typed
     from facts.strategies.base import Event
 
     session = payload.get("session_id") or ""
     agent = payload.get("agent_id") or None
     if event == "SessionStart":
         store.clear_sessions(keep=session)
+        source = payload.get("source")
+        ended, questions = [], []
+        try:
+            ended, questions = lifetime.sweep(store, session, source)
+        except Exception as error:  # a sweep that fails must not cost the session its facts
+            store.log_error("sweep", error)
         store.write_facts_md()
         # A new, cleared or compacted conversation no longer holds what was shown before.
         if payload.get("source") != "resume":
             recall.forget_seen(store, session)
         text = _recall(event, Event(event, store.project), store, session)
+        fresh = source in (None, "startup", "clear")
+        lines = [render.ended(fact, why) for fact, why in ended]
+        if lines:
+            text = _join(text, "\n".join([ENDED] + ["- %s" % line for line in lines]))
+        questions = lifetime.due(store, questions) if fresh and questions else []
+        if questions:
+            text = _join(text, "\n".join([QUESTIONS] + [
+                '- "%s" (%s): %s' % (fact["text"], fact["fact"], question) for fact, question in questions]))
         answer = _context(event, text) if text else {}
+        messages = ["facts plugin: %s" % line for line in lines[:SHOWN]]
+        if len(lines) > SHOWN:
+            messages.append("facts plugin: %d more facts ended." % (len(lines) - SHOWN))
         waiting = len(pending.items(store))
-        if waiting and payload.get("source") in (None, "startup", "clear"):
-            answer["systemMessage"] = "facts plugin: %d remark%s for your yes or no. Type /facts:review." % (
-                waiting, " waits" if waiting == 1 else "s wait")
+        if waiting and fresh:
+            messages.append("facts plugin: %d remark%s for your yes or no. Type /facts:review." % (
+                waiting, " waits" if waiting == 1 else "s wait"))
+        if messages:
+            answer["systemMessage"] = "\n".join(messages)
         return answer or None
     if event == "UserPromptSubmit":
         said = typed.typed(payload)
@@ -103,7 +131,8 @@ def handle(event, payload, store):
         if word or _turn(store, session):
             _set_turn(store, session, {"word": word, "strong": strong} if word else {})
         text = _recall(event, Event(event, store.project, typed=said), store, session)
-        text = _join(text, NUDGE % word if word else "")
+        temporary = word and lifetime.temporary_word(typed.normalise(said)) == word
+        text = _join(text, (FOR_A_WHILE if temporary else NUDGE) % word if word else "")
         return _context(event, text) if text else None
     if event == "PreToolUse":
         tool = payload.get("tool_name") or ""

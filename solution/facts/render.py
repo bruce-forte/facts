@@ -1,4 +1,5 @@
 """Text made from facts: the FACTS.md list for people, and what is injected for Claude."""
+from . import lifetime as lifetimes
 
 HEADER = (
     "# Project facts\n"
@@ -25,7 +26,7 @@ def fact_line(fact):
         notes.append("blocks")
     lifetime = fact.get("lifetime") or {}
     if lifetime.get("type", "permanent") != "permanent":
-        notes.append(" ".join(part for part in (lifetime["type"], lifetime.get("value")) if part))
+        notes.append("holds %s" % lifetimes.describe(lifetime))
     if fact.get("stale"):
         notes.append("may be out of date")
     line = "- %s" % " ".join(fact["text"].split())
@@ -67,5 +68,12 @@ def injected(event_name, lines):
 
 def notice(fact):
     """The one line the person sees when a fact was saved, with its undo."""
-    return 'Remembered: "%s" (%s, %s). To undo: "forget %s".' % (
-        " ".join(fact["text"].split()), fact["kind"], scope_of(fact).lower(), fact["fact"])
+    lifetime = fact.get("lifetime") or {}
+    holds = " %s" % lifetimes.describe(lifetime) if lifetime.get("type", "permanent") != "permanent" else ""
+    return 'Remembered%s: "%s" (%s, %s). To undo: "forget %s".' % (
+        holds, " ".join(fact["text"].split()), fact["kind"], scope_of(fact).lower(), fact["fact"])
+
+
+def ended(fact, why):
+    """The one line that says a fact ended by itself."""
+    return '"%s" has ended: %s.' % (" ".join(fact["text"].split()), why)

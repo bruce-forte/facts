@@ -56,12 +56,13 @@ class Decision(object):
     and this call brings the reason it lacked. `refuse`: not kept, `hint` says why.
     """
 
-    def __init__(self, tier, hint="", source=None, fact=None, reason=None):
+    def __init__(self, tier, hint="", source=None, fact=None, reason=None, again=False):
         self.tier = tier
-        self.hint = hint
+        self.hint = hint          # why it was refused; on `ask`, a line for the form
         self.source = source
         self.fact = fact
         self.reason = reason
+        self.again = again        # a session-only remark the person made in an earlier session too
 
     def __repr__(self):
         return "Decision(%r, %r)" % (self.tier, self.hint)
@@ -179,11 +180,13 @@ def nudge_word(text):
 
     Strong means a sentence that is not a question holds one of the STRONG words:
     only then is a turn that ends without a `remember` call worth one reminder.
-    Text with a temporary marker gives nothing: such a remark is not kept.
+    Text with a temporary marker ("for now") gives the marker, never strong: it
+    may set how to work for a while, and is as often a one-off.
     """
     normal = typed.normalise(text)
-    if lifetime.temporary_word(normal):
-        return None, False
+    marker = lifetime.temporary_word(normal)
+    if marker:
+        return marker, False
     found = _NUDGE.search(normal)
     if not found:
         return None, False
@@ -253,9 +256,11 @@ def named_paths(quote, files):
 def admit(candidate, context):
     """Decide about a candidate fact.
 
-    `candidate`: text, kind, quote, reason, matchers, always, as Claude supplied them.
+    `candidate`: text, kind, quote, reason, lifetime, matchers, always, as Claude supplied them.
     `context`: `typed` (texts of the session), `facts` (current facts), `files`
-    (project files) and `agent` (the call came from a subagent).
+    (project files), `agent` (the call came from a subagent), `store` (to check a
+    lifetime against the project; without it only its form is checked) and `ended`
+    (session-only facts of earlier sessions).
     On `active`, `ask` and `pending` the decision's `fact` holds the checked fields to store.
     """
     text = " ".join((candidate.get("text") or "").split())
@@ -273,10 +278,26 @@ def admit(candidate, context):
     hint = check_quote(quote, text, context.get("typed") or [])
     if hint:
         return refuse(hint)
+    life, hint = lifetime.check(candidate.get("lifetime"), context.get("store"))
+    if hint:
+        return refuse(hint)
+    # A temporary word in the person's own words: the fact cannot be saved for good unasked.
     marker = lifetime.temporary_word(typed.normalise(quote))
-    if marker:
-        return refuse("The person said %r, so this holds for a while, not for good. Facts that end are not "
-                      "kept yet; follow it in this session and do not save it." % marker)
+    condition = lifetime.condition_word(typed.normalise(quote))
+    note = ""
+    if marker and life["type"] == "permanent":
+        if not condition:
+            # "for now", with no stated end: it holds for this session.
+            life = dict(lifetime.SESSION)
+        elif candidate.get("lifetime") is None:
+            return refuse("The person said %r, so this holds for a while. Say when it ends in `lifetime`: "
+                          "until-branch-merged or until-branch-deleted (value: the branch), until-date (value: "
+                          "YYYY-MM-DD), until-path-gone (value: the path), until-text-gone (value: the text), "
+                          "ask (value: the condition in words) for anything else, or session when no end was "
+                          "stated. If it is a lasting rule that only contains the word, pass {type: permanent} "
+                          "and the person is asked." % condition)
+        else:
+            note = 'You said "%s", and it was proposed as lasting: choose under Holds.' % condition
     matchers, hint = check_matchers(candidate.get("matchers"), context.get("files") or [])
     if hint:
         return refuse(hint)
@@ -304,8 +325,7 @@ def admit(candidate, context):
     if always and sum(1 for fact in facts if fact.get("always")) >= ALWAYS_LIMIT:
         return refuse("There are already %d always-on facts, which is the limit. Give this one matchers "
                       "instead of always: true." % ALWAYS_LIMIT)
-    stored = {"kind": candidate.get("kind"), "text": text, "quote": quote, "lifetime": {"type": "permanent"},
-              "tier": "active"}
+    stored = {"kind": candidate.get("kind"), "text": text, "quote": quote, "lifetime": life, "tier": "active"}
     if reason:
         stored["reason"] = reason
     if matchers:
@@ -315,6 +335,14 @@ def admit(candidate, context):
     if context.get("agent"):
         # Nothing is saved on a subagent's word: the person looks at it first.
         return Decision("pending", source="user-quote", fact=stored)
+    if note:
+        return Decision("ask", note, source="user-quote", fact=stored)
+    if marker and life["type"] != "permanent":
+        # They said how long it holds, and it ends by itself: kept without a form.
+        again = life["type"] == "session" and any(
+            typed.normalise(old.get(name, "")).rstrip(".") == typed.normalise(stored[name]).rstrip(".")
+            for old in context.get("ended") or [] for name in ("text", "quote"))
+        return Decision("active", source="user-quote", fact=stored, again=again)
     if not is_directive(quote):
         # They said it, but not as a rule (no always, never, must, ...): the person decides.
         return Decision("ask", source="user-quote", fact=stored)

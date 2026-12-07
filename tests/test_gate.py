@@ -67,12 +67,47 @@ class Quote(GateCase):
         self.assertEqual((decision.tier, decision.source), ("ask", "user-quote"))
         self.assertEqual(decision.fact["text"], "The client retries on 500.")
 
-    def test_a_temporary_remark_is_refused(self):
-        gate.save_prompt(self.store_, "s1", "for now we use port 3001, never 3000")
-        decision = self.admit(quote="for now we use port 3001, never 3000", text="The port is 3001, never 3000.",
+    def test_a_temporary_remark_with_no_stated_end_holds_for_the_session(self):
+        gate.save_prompt(self.store_, "s1", "use port 3001 for now")
+        decision = self.admit(quote="use port 3001 for now", text="The port is 3001.",
                               matchers={"keywords": ["port"]})
+        self.assertEqual((decision.tier, decision.fact["lifetime"]), ("active", {"type": "session"}))
+        # Saying "permanent" does not make "for now" last.
+        decision = self.admit(quote="use port 3001 for now", text="The port is 3001.",
+                              matchers={"keywords": ["port"]}, lifetime={"type": "permanent"})
+        self.assertEqual((decision.tier, decision.fact["lifetime"]), ("active", {"type": "session"}))
+
+    def test_until_needs_its_end_stated(self):
+        said = "leave api/ alone until the vendor has answered"
+        gate.save_prompt(self.store_, "s1", said)
+        fields = dict(quote=said, text="The api/ folder is left alone.", matchers={"paths": ["api/"]})
+        decision = self.admit(**fields)
         self.assertEqual(decision.tier, "refuse")
-        self.assertIn("'for now'", decision.hint)
+        self.assertIn("Say when it ends in `lifetime`", decision.hint)
+        decision = self.admit(lifetime={"type": "ask", "value": "the vendor has answered"}, **fields)
+        self.assertEqual((decision.tier, decision.fact["lifetime"]),
+                         ("active", {"type": "ask", "value": "the vendor has answered"}))
+        self.assertIn("lifetime must be an object", self.admit(lifetime={"type": "forever"}, **fields).hint)
+
+    def test_until_in_a_rule_proposed_as_lasting_is_for_the_person_to_decide(self):
+        said = "we never merge until the checks are green"
+        gate.save_prompt(self.store_, "s1", said)
+        decision = self.admit(quote=said, text="Nothing is merged until the checks are green.",
+                              matchers={"keywords": ["merge"]}, lifetime={"type": "permanent"})
+        self.assertEqual((decision.tier, decision.fact["lifetime"]), ("ask", {"type": "permanent"}))
+        self.assertIn('You said "until"', decision.hint)
+
+    def test_a_lifetime_without_a_temporary_word_changes_nothing_else(self):
+        decision = self.admit(lifetime={"type": "until-date", "value": "2999-01-31"})
+        self.assertEqual((decision.tier, decision.fact["lifetime"]),
+                         ("active", {"type": "until-date", "value": "2999-01-31"}))
+
+    def test_a_session_remark_said_in_an_earlier_session_too(self):
+        gate.save_prompt(self.store_, "s1", "use port 3001 for now")
+        fields = dict(quote="use port 3001 for now", text="The port is 3001.", matchers={"keywords": ["port"]})
+        self.assertFalse(self.admit(**fields).again)
+        before = [{"text": "the port is 3001", "quote": "something else"}]
+        self.assertTrue(self.admit(self.context(ended=before), **fields).again)
 
     def test_a_subagent_gets_a_pending_fact_at_best(self):
         self.assertEqual(self.admit(self.context(agent=True)).tier, "pending")
@@ -181,7 +216,8 @@ class Nudge(helper.ProjectCase):
                 ("do you remember the port? we must keep it", ("must", True)),
                 ("I think we should keep handlers small", ("we should", False)),
                 ("read the README and tell me what this is", (None, False)),
-                ("use port 3001 for now, never 3000", (None, False)),
+                ("use port 3001 for now, never 3000", ("for now", False)),
+                ("we always squash until the release", ("until", False)),
                 ("", (None, False))):
             self.assertEqual(gate.nudge_word(text), expected, text)
 
