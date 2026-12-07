@@ -79,7 +79,7 @@ In the user's project, and nowhere else:
 - `Makefile`, tests, a first root `README.md` so `./check` stops failing on it.
 - Demo: `make try P=<project>`: the session starts and the plugin loads with no warning. `make try-nopython P=<project>` hides `python3` from the PATH: one warning appears and work continues.
 
-**M1. Remember and bring back.** Built 2026-12-06; the automatic checks and a scripted run in a scratch project passed, the owner's run of the playbook is open. Rows: "Remember what was agreed, and why", "Apply a rule only where it belongs".
+**M1. Remember and bring back.** Built 2026-12-06; the owner ran the demo on 2026-12-07 and it passed, with two notes in [REVIEW_NOTES.md](./REVIEW_NOTES.md). Rows: "Remember what was agreed, and why", "Apply a rule only where it belongs".
 
 - MCP server with `remember`, `list`, `forget`; guidance in the `instructions` string; a PreToolUse hook that approves the plugin's own tools.
 - `typed.py`: strip system and hook wrappers, drop `<pasted_content>` blocks, ignore prompts that start with a tag such as `<task-notification>`, ignore subagent payloads.

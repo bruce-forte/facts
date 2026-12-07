@@ -136,5 +136,5 @@ Filled in by whoever runs the playbook. One row per step; replace the row on a n
 | 0.2        | 2026-12-06 | 2.1.337             | passed      | run by the owner                                                                                                   |
 | 0.3        | 2026-12-06 | 2.1.337             | passed      | run by the owner                                                                                                   |
 | 0.4        | 2026-12-06 | 2.1.337             | passed      | run by the owner                                                                                                   |
-| 1.1 to 1.5 |            |                     | not run yet | a scripted run of 1.1 to 1.3 with `claude -p` in a scratch project passed on 2026-12-06; a person has not run them |
+| 1.1 to 1.5 | 2026-12-07 |                     | passed      | run by the owner, who reported the check as OK. Step 1.4.2 needs rework: a short paste arrives as typed text (see REVIEW_NOTES.md) |
 | 1.6        | 2026-12-06 |                     | passed      | run by Claude                                                                                                      |
