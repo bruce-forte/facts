@@ -11,7 +11,7 @@ Updated 2026-12-07, at the end of the M5 session. M5 is finished and committed. 
 - The owner did not say which outcome of 5.3 and 5.4 appeared, so whether the form for a lesson was seen in a live session is not known.
 - `./check`: no FAIL.
 - M5 is committed on `main`, not pushed. Before any later commit run `trail check`.
-- [REVIEW_NOTES.md](./REVIEW_NOTES.md) still holds the owner's two M1 notes with empty resolutions. Do not act on them unasked.
+- [REVIEW_NOTES.md](./REVIEW_NOTES.md) holds the owner's notes: two from M1 with empty resolutions, the M5 note on step 5.1.4 (settled: the step was corrected, the plugin left as it is), and a wish under "Misc" for a command that lists the facts, such as `/facts:list`. Do not act on them unasked.
 - A helper agent wrote `.worklog/2026-12-07T082809Z-userconfig-docs-facts.md` although only the main conversation keeps the log. It was left in place, because entries are never deleted.
 
 ## Read first, in this order
