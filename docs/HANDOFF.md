@@ -119,7 +119,7 @@ Not verified in M4:
 For M5:
 
 - `lesson.evidence` is in the schema; nothing writes it yet. `remember` does not take `evidence` yet, and `kind: lesson` goes through the same gate as a rule (a quote is required). M5 needs a second way in: evidence in place of a quote, source `evidence`.
-- The hooks file has no PostToolUse or PostToolUseFailure entry yet. PostToolUseFailure carries `error` with the exit code and stderr (verified); do not store stderr wholesale.
+- `hooks/hooks.json` already sends PostToolUse and PostToolUseFailure to the launcher; `dispatcher.handle` has no branch for them yet, so they do nothing. PostToolUseFailure carries `error` with the exit code and stderr (verified); do not store stderr wholesale.
 - Lessons are recalled like rules: a `commands` matcher brings one up before the command runs, but the context arrives with the tool result, so "runs `make test` first" depends on recall at the prompt or at an earlier call.
 - A lesson that replaces an older lesson can use `supersedes` as it is.
 
