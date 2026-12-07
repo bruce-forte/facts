@@ -10,6 +10,7 @@ import json
 import os
 import re
 
+from . import lessons
 from . import lifetime
 from . import recall
 from . import secrets
@@ -64,7 +65,7 @@ class Decision(object):
     `refuse`: not kept, `hint` says why.
     """
 
-    def __init__(self, tier, hint="", source=None, fact=None, reason=None, again=False, alike=None):
+    def __init__(self, tier, hint="", source=None, fact=None, reason=None, again=False, alike=None, cited=None):
         self.tier = tier
         self.hint = hint          # why it was refused; on `ask`, a line for the form
         self.source = source
@@ -72,6 +73,7 @@ class Decision(object):
         self.reason = reason
         self.again = again        # a session-only remark the person made in an earlier session too
         self.alike = alike or []  # current facts that look like the candidate
+        self.cited = cited or []  # the session's evidence a lesson stands on
 
     def __repr__(self):
         return "Decision(%r, %r)" % (self.tier, self.hint)
@@ -311,14 +313,45 @@ def alike(text, matchers, always, facts):
     return [item[3] for item in found]
 
 
+def _cited(candidate, context, text):
+    """(the evidence a candidate cites, None) or (None, hint). Only a lesson can cite evidence."""
+    wanted = candidate.get("evidence")
+    if wanted is None or wanted == []:
+        return [], None
+    if candidate.get("kind") != "lesson":
+        return None, "evidence is for kind lesson only. Leave it out."
+    if not isinstance(wanted, list) or not all(isinstance(key, str) for key in wanted) or len(wanted) > 10:
+        return None, "evidence must be a list of the ids the plugin gave, such as [\"v-1a2b3c4d\"]."
+    known = context.get("evidence") or {}
+    cited = []
+    for key in wanted:
+        item = known.get(key.strip().strip("`"))
+        if item is None:
+            return None, ("No evidence %s was recorded in this session. The ids come from the plugin's note after "
+                          "a check failed and then passed; never make one up. Without evidence, leave the field "
+                          "out and the person is asked." % key[:40])
+        if item not in cited:
+            cited.append(item)
+    for item in cited:
+        if not lessons.names_command(text, item):
+            return None, ("Name the command that works in the lesson: `%s`. A lesson says how the project "
+                          "really works, for example: Tests are run with `make test`; `npm test` fails here."
+                          % item["passed"])
+    return cited, None
+
+
 def admit(candidate, context):
     """Decide about a candidate fact.
 
-    `candidate`: text, kind, quote, reason, lifetime, matchers, always, supersedes, as Claude supplied them.
+    `candidate`: text, kind, quote, reason, lifetime, matchers, always, supersedes, evidence, as Claude
+    supplied them.
     `context`: `typed` (texts of the session), `facts` (current facts), `files`
     (project files), `agent` (the call came from a subagent), `store` (to check a
-    lifetime against the project; without it only its form is checked) and `ended`
-    (session-only facts of earlier sessions).
+    lifetime against the project; without it only its form is checked), `ended`
+    (session-only facts of earlier sessions) and `evidence` (what `lessons.found` gives).
+    A lesson needs no quote: with evidence that a check failed and then passed with no edit
+    in between it is active, otherwise the person is asked. The decision's `cited` holds
+    the evidence, which the caller writes to the log before the fact.
     On `active`, `ask` and `pending` the decision's `fact` holds the checked fields to store.
 
     `supersedes` is the id of the current fact this one replaces, or "none" when
@@ -335,12 +368,16 @@ def admit(candidate, context):
     if not one_sentence(text):
         return refuse("The fact must be one sentence. Save one fact per call; if the person stated two "
                       "rules, call remember once for each.")
-    if not quote:
-        return refuse("quote is missing: the person's own words, copied exactly from their message. "
-                      "Without them a fact is not saved.")
-    hint = check_quote(quote, text, context.get("typed") or [])
+    cited, hint = _cited(candidate, context, text)
     if hint:
         return refuse(hint)
+    if not quote and candidate.get("kind") != "lesson":
+        return refuse("quote is missing: the person's own words, copied exactly from their message. "
+                      "Without them a fact is not saved.")
+    if quote:
+        hint = check_quote(quote, text, context.get("typed") or [])
+        if hint:
+            return refuse(hint)
     life, hint = lifetime.check(candidate.get("lifetime"), context.get("store"))
     if hint:
         return refuse(hint)
@@ -375,6 +412,9 @@ def admit(candidate, context):
                           '(`list` shows them), or "none" for a separate fact.' % wanted[:40])
     given = candidate.get("matchers")
     always = candidate.get("always") is True
+    if cited and (given is None or isinstance(given, dict)):
+        # A lesson applies to the commands of its evidence, whatever else Claude names.
+        given = lessons.matchers_for(cited, given)
     if old is not None and not given and candidate.get("always") is None:
         # A replacement applies where the old fact did, unless Claude says otherwise.
         given = old.get("matchers")
@@ -409,7 +449,11 @@ def admit(candidate, context):
         if found:
             # Claude says which it is: a replacement, a separate fact, or the same thing again.
             return Decision("alike", alike=found[:ALIKE_SHOWN])
-    stored = {"kind": candidate.get("kind"), "text": text, "quote": quote, "lifetime": life, "tier": "active"}
+    stored = {"kind": candidate.get("kind"), "text": text, "lifetime": life, "tier": "active"}
+    if quote:
+        stored["quote"] = quote
+    strong = bool(cited) and all(item.get("strong") for item in cited)
+    source = "user-quote" if quote else "evidence" if cited else "inferred"
     if old is not None:
         stored["supersedes"] = old["fact"]
     if reason:
@@ -420,16 +464,22 @@ def admit(candidate, context):
         stored["always"] = True
     if context.get("agent"):
         # Nothing is saved on a subagent's word: the person looks at it first.
-        return Decision("pending", source="user-quote", fact=stored)
+        return Decision("pending", source=source, fact=stored, cited=cited)
+    if not quote:
+        # A lesson in Claude's words. What the hooks saw happen stands in for the person's words;
+        # when that is not sure enough, or there is none, the person decides.
+        if strong:
+            return Decision("active", source=source, fact=stored, cited=cited)
+        return Decision("ask", source=source, fact=stored, cited=cited)
     if note:
-        return Decision("ask", note, source="user-quote", fact=stored)
+        return Decision("ask", note, source="user-quote", fact=stored, cited=cited)
     if marker and life["type"] != "permanent":
         # They said how long it holds, and it ends by itself: kept without a form.
         again = life["type"] == "session" and any(
             typed.normalise(old.get(name, "")).rstrip(".") == typed.normalise(stored[name]).rstrip(".")
             for old in context.get("ended") or [] for name in ("text", "quote"))
-        return Decision("active", source="user-quote", fact=stored, again=again)
-    if not is_directive(quote) and old is None:
+        return Decision("active", source="user-quote", fact=stored, again=again, cited=cited)
+    if not is_directive(quote) and old is None and not strong:
         # They said it, but not as a rule (no always, never, must, ...): the person decides.
-        return Decision("ask", source="user-quote", fact=stored)
-    return Decision("active", source="user-quote", fact=stored)
+        return Decision("ask", source="user-quote", fact=stored, cited=cited)
+    return Decision("active", source="user-quote", fact=stored, cited=cited)

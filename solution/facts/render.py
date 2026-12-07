@@ -79,8 +79,9 @@ def notice(fact, replaced=None):
         return 'Replaced%s: "%s" is now "%s" (%s, %s). To undo: "forget %s".' % (
             holds, " ".join(replaced["text"].split()), " ".join(fact["text"].split()), fact["kind"],
             scope_of(fact).lower(), fact["fact"])
-    return 'Remembered%s: "%s" (%s, %s). To undo: "forget %s".' % (
-        holds, " ".join(fact["text"].split()), fact["kind"], scope_of(fact).lower(), fact["fact"])
+    return '%s%s: "%s" (%s, %s). To undo: "forget %s".' % (
+        "Learned" if fact.get("source") in ("evidence", "inferred") and fact.get("kind") == "lesson"
+        else "Remembered", holds, " ".join(fact["text"].split()), fact["kind"], scope_of(fact).lower(), fact["fact"])
 
 
 def back(fact):

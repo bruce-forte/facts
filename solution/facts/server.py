@@ -56,7 +56,9 @@ TOOLS = [
             "Save a lasting fact about this project that the person stated in their own words: a decision, "
             "a rule or a lesson. It is checked against what they typed in this session; if the quote is not "
             "there, nothing is saved. A clear rule is saved at once; for a remark that may not be meant to "
-            "last, the plugin asks the person in a form. Returns a line to show the person, or a hint when "
+            "last, the plugin asks the person in a form. A lesson may also come from your own work in this "
+            "session, when something failed and you found what works: pass kind lesson with no quote, and "
+            "the evidence id if the plugin gave one. Returns a line to show the person, or a hint when "
             "refused."),
         "inputSchema": {
             "type": "object",
@@ -69,10 +71,16 @@ TOOLS = [
                                         "not to do. lesson: how the project really works, learned the hard way."},
                 "quote": {"type": "string", "maxLength": 1000,
                           "description": "The person's own words: one continuous span of their message, "
-                                         "copied exactly, at least three words."},
+                                         "copied exactly, at least three words. Required, except for a "
+                                         "lesson from your own work."},
                 "reason": {"type": "string", "maxLength": 300,
                            "description": "The why, in the person's words, if they gave one. Leave out if "
-                                          "they did not; never make one up."},
+                                          "they did not; never make one up. For a lesson from your own work: "
+                                          "what you saw fail, in a few words, without pasting output."},
+                "evidence": {"type": "array", "items": {"type": "string"}, "maxItems": 10,
+                             "description": "For a lesson only: the evidence ids the plugin gave after a check "
+                                            "failed and then passed (v-1a2b3c4d). With them no quote is needed. "
+                                            "Never make one up."},
                 "matchers": {
                     "type": "object",
                     "description": "Where the fact applies. Give every one that fits; without any, set always. "
@@ -124,7 +132,7 @@ TOOLS = [
                                               "when remember showed look-alikes and this is a separate fact. "
                                               "Leave out otherwise."},
             },
-            "required": ["text", "kind", "quote"],
+            "required": ["text", "kind"],
         },
     },
     {
@@ -265,7 +273,9 @@ def _ask(fact, note="", offer=None):
     """
     from facts import lifetime, render
 
-    lines = ["Remember this for the project?", "", 'You said: "%s"' % _clip(fact.get("quote", ""), 300),
+    lines = ["Remember this for the project?", "",
+             'You said: "%s"' % _clip(fact["quote"], 300) if fact.get("quote")
+             else "Claude proposes this lesson from its own work. You did not say it.",
              "Applies: %s" % render.scope_of(fact).lower()]
     old = _replaced(_store(), fact)
     if old is not None:
@@ -356,8 +366,21 @@ def _later(store, fact, source, session, why):
             'Kept for later: "%s". Go through such remarks with /facts:review.' % (why, fact["text"]))
 
 
+def _evidence(store, session, item):
+    """The id of the `lesson.evidence` event for a piece of the session's evidence; written once."""
+    from facts import lessons
+
+    if item.get("event"):
+        return item["event"]
+    event = store.append("lesson.evidence", session=session or "", source="system", check=item["check"],
+                         failed=item["failed"], passed=item["passed"])
+    lessons.set_event(store, session, item["key"], event["id"])
+    item["event"] = event["id"]
+    return event["id"]
+
+
 def remember(arguments):
-    from facts import gate, lifetime, pending, render, secrets, settings, store as store_module, strategies
+    from facts import gate, lessons, lifetime, pending, render, secrets, settings, store as store_module, strategies
 
     store = _store()
     kind = arguments.get("kind")
@@ -377,6 +400,7 @@ def remember(arguments):
         "store": store,
         "ended": [fact for fact in known if fact["status"] == "expired"
                   and (fact.get("lifetime") or {}).get("type") == "session"],
+        "evidence": lessons.found(store, session) if session and not agent else {},
     }
     decision = strategy.admit(arguments, context)
     if decision.tier == "duplicate":
@@ -395,7 +419,16 @@ def remember(arguments):
                "\n".join(render.fact_line(fact) for fact in decision.alike),
                "it" if len(decision.alike) == 1 else "them"))
     fact, source = decision.fact, decision.source
+    note = decision.hint
     try:
+        settled = decision.tier == "ask" and (pending.is_declined(store, fact)
+                                              or pending.find(store, fact["text"]) is not None)
+        if decision.cited and decision.tier in ("active", "ask", "pending") and not settled:
+            # What the hooks saw goes into the log first; the lesson then points at it.
+            fact = dict(fact, evidence=[_evidence(store, session, item) for item in decision.cited])
+            note = "; ".join("`%s` failed, then `%s` passed" % (_clip(item["failed"], 80), _clip(item["passed"], 80))
+                             for item in decision.cited[:2])
+            note = "Seen in this session: %s." % note
         if decision.tier == "amend":
             store.append("fact.confirmed", fact=fact["fact"], session=session or "", source="user-quote",
                          reason=decision.reason)
@@ -412,7 +445,8 @@ def remember(arguments):
                 again = _ask(fact, "You said this in an earlier session too.", offer=AGAIN)
             if again is not None and again.get("action") == "accept":
                 outcome, line = _settle(store, fact, source, session, again, offer=AGAIN)
-            elif again is None and why == "form" and "reason" not in fact and WIRE.can_ask():
+            elif again is None and why == "form" and "reason" not in fact and fact.get("quote") \
+                    and WIRE.can_ask():
                 # The person chose to be asked for the why of every rule: their form, not counted.
                 outcome, line = _settle(store, fact, source, session, _ask(fact))
             else:
@@ -421,7 +455,7 @@ def remember(arguments):
                                      source=source, **fact)
                 pending.settle(store, fact["text"])
                 text = "Saved. Show the person this line as it is:\n%s" % render.notice(event, old)
-                if why == "ask" and "reason" not in fact:
+                if why == "ask" and "reason" not in fact and fact.get("quote"):
                     text += ("\nNo reason is recorded. Ask the person why, once, in one short line. If they "
                              "answer, call remember again with the same text and quote and their answer as "
                              "reason; if they do not, leave it.")
@@ -437,7 +471,7 @@ def remember(arguments):
             if not pending.form_allowed(store, session):
                 return _later(store, fact, source, session, "%d forms were already shown in this session"
                               % pending.FORM_LIMIT)
-            outcome, line = _settle(store, fact, source, session, _ask(fact, decision.hint))
+            outcome, line = _settle(store, fact, source, session, _ask(fact, note))
     except secrets.SecretRefused as error:
         raise Refused("Not saved: the text holds %s. Nothing that holds a secret is kept. Say the fact "
                       "without the value." % ", ".join(error.reasons))

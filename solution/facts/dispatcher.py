@@ -149,6 +149,12 @@ def handle(event, payload, store):
                                            "permissionDecisionReason": "a tool of the facts plugin"}}
         text = _recall(event, Event(event, store.project, tool=tool, tool_input=tool_input), store, session, agent)
         return _context(event, text) if text else None
+    if event in ("PostToolUse", "PostToolUseFailure"):
+        if agent:
+            return None   # nothing is captured from a subagent
+        from facts import lessons
+        text = lessons.observe(store, session, payload, event == "PostToolUseFailure")
+        return _context(event, text) if text else None
     if event == "Stop":
         # One reminder per turn, and only for wording that is rarely a one-off.
         state = _turn(store, session)

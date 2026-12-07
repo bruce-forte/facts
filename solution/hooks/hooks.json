@@ -58,7 +58,8 @@
             ],
             "timeout": 10
           }
-        ]
+        ],
+        "matcher": "Bash|Edit|Write|MultiEdit|NotebookEdit"
       }
     ],
     "PostToolUseFailure": [
@@ -73,7 +74,8 @@
             ],
             "timeout": 10
           }
-        ]
+        ],
+        "matcher": "Bash"
       }
     ],
     "Stop": [
