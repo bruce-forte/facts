@@ -41,7 +41,7 @@ class SessionCase(LauncherCase):
         return json.loads(done.stdout) if done.stdout.strip() else None
 
     def context(self, answer):
-        return "" if answer is None else answer["hookSpecificOutput"].get("additionalContext", "")
+        return "" if answer is None else answer.get("hookSpecificOutput", {}).get("additionalContext", "")
 
     def say(self, text, session="A"):
         return self.context(self.hook("UserPromptSubmit", session, prompt=text))
@@ -107,7 +107,7 @@ class Protocol(SessionCase):
         self.server.stdin.write("this is not json\n[1, 2]\n")
         self.assertEqual(self.rpc("ping")["result"], {})
         tools = self.rpc("tools/list")["result"]["tools"]
-        self.assertEqual([tool["name"] for tool in tools], ["remember", "list", "forget"])
+        self.assertEqual([tool["name"] for tool in tools], ["remember", "list", "forget", "review"])
         for tool in tools:
             self.assertEqual(tool["inputSchema"]["type"], "object")
         text, failed = self.call("nothing", {}, hook=False)
@@ -161,13 +161,6 @@ class Remember(SessionCase):
         text, failed = self.call("remember", {"kind": "rule", "text": "Packages are installed with pnpm.",
                                               "quote": PNPM, "always": True}, session="B")
         self.assertTrue(failed)
-
-    def test_a_subagent_cannot_save(self):
-        self.say(PNPM)
-        text, failed = self.call("remember", {"kind": "rule", "text": "Packages are installed with pnpm.",
-                                              "quote": PNPM, "always": True}, agent_id="agent-1")
-        self.assertTrue(failed)
-        self.assertIn("main conversation", text)
 
     def test_a_secret_is_never_stored(self):
         self.say("we always use the token %s for the api" % helper.FAKE_GITHUB)

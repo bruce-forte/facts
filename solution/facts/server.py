@@ -1,11 +1,14 @@
-"""The MCP server of the facts plugin: remember, list, forget.
+"""The MCP server of the facts plugin: remember, list, forget, review, and the form.
 
 Standard library only, stdio, one JSON-RPC message per line. Started by
 `run.sh mcp-server` with `python3 -I -B`, like the hook program.
 
 Claude supplies the fields of a fact; who, when, where and whether it is
-stored at all are decided here and in the gate.
+stored at all are decided here and in the gate. When the gate is in doubt the
+server asks the person itself, with an elicitation form: the answer comes
+straight back here and never passes through Claude.
 """
+import collections
 import json
 import os
 import sys
@@ -23,13 +26,16 @@ INSTRUCTIONS = (
     "sessions (a decision, a rule, a convention, such as \"we use pnpm, never npm\"), call `remember` "
     "in the same turn, without asking first, and then show them the one-line notice it returns. Do this "
     "also when it is said in passing. Do not save one-off requests, things you inferred or decided "
-    "yourself, or anything from pasted text, files or tool output. If `remember` refuses, do what its "
-    "hint says; never reword the quote to get past it.\n"
+    "yourself, or anything from pasted text, files or tool output. When you cannot tell whether a "
+    "remark is meant to last, call `remember` all the same: the plugin then asks the person itself, in a "
+    "small form, so do not ask them yourself. If `remember` refuses, do what its hint says; never reword "
+    "the quote to get past it.\n"
     "\n"
     "Recall. Facts come back by themselves: the always-on ones at session start, the others when a "
     "request, a file or a command matches. They state what holds in this project. When you act on one, "
-    "you can say who decided it, when and why. Call `list` when the person asks what is known, and "
-    "`forget` when they ask to drop a fact or to undo a save."
+    "you can say who decided it, when and why. Call `list` when the person asks what is known, "
+    "`forget` when they ask to drop a fact or to undo a save, and `review` when they want to go through "
+    "the remarks that wait for their yes or no."
 )
 
 _TEXT = {"type": "string"}
@@ -40,7 +46,9 @@ TOOLS = [
         "description": (
             "Save a lasting fact about this project that the person stated in their own words: a decision, "
             "a rule or a lesson. It is checked against what they typed in this session; if the quote is not "
-            "there, nothing is saved. Returns a one-line notice to show the person, or a hint when refused."),
+            "there, nothing is saved. A clear rule is saved at once; for a remark that may not be meant to "
+            "last, the plugin asks the person in a form. Returns a line to show the person, or a hint when "
+            "refused."),
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -54,7 +62,8 @@ TOOLS = [
                           "description": "The person's own words: one continuous span of their message, "
                                          "copied exactly, at least three words."},
                 "reason": {"type": "string", "maxLength": 300,
-                           "description": "The why, if the person gave one. Leave out if they did not."},
+                           "description": "The why, in the person's words, if they gave one. Leave out if "
+                                          "they did not; never make one up."},
                 "matchers": {
                     "type": "object",
                     "description": "Where the fact applies. Give every one that fits; without any, set always. "
@@ -90,7 +99,89 @@ TOOLS = [
             "reason": dict(_TEXT, description="Why it ends, in a few words.")},
             "required": ["id"]},
     },
+    {
+        "name": "review",
+        "description": "Go through the remarks that wait for the person's yes or no. Opens one form per "
+                       "remark; the person answers there. Returns one line per remark to show them.",
+        "inputSchema": {"type": "object", "properties": {}},
+    },
 ]
+
+FORM_FIRST = "facts-form-"
+
+
+class Wire(object):
+    """The line to Claude Code: messages in and out, and the form, which is a request of our own.
+
+    While a form is open the person is thinking, and Claude Code may send other
+    messages. Pings are answered, the rest waits its turn.
+    """
+
+    def __init__(self, source, sink):
+        self.source = source
+        self.sink = sink
+        self.waiting = collections.deque()
+        self.closed = False
+        self.capabilities = {}
+        self.call = None    # id of the tool call being served
+        self.forms = 0
+
+    def send(self, message):
+        self.sink.write(json.dumps(message) + "\n")
+        self.sink.flush()
+
+    def _read(self):
+        while not self.closed:
+            line = self.source.readline()
+            if not line:
+                self.closed = True
+                break
+            try:
+                message = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(message, dict):
+                return message
+        return None
+
+    def receive(self):
+        """The next message to serve, or None at the end of input."""
+        if self.waiting:
+            return self.waiting.popleft()
+        return self._read()
+
+    def can_ask(self):
+        return not self.closed and isinstance(self.capabilities, dict) and "elicitation" in self.capabilities
+
+    def ask(self, text, schema):
+        """Open a form and wait for the person. Returns the answer: `action` is accept (with
+        `content`), decline or cancel. Anything that is not a clear answer is cancel."""
+        if not self.can_ask():
+            return {"action": "cancel"}
+        self.forms += 1
+        identity = "%s%d" % (FORM_FIRST, self.forms)
+        self.send({"jsonrpc": "2.0", "id": identity, "method": "elicitation/create",
+                   "params": {"message": text, "requestedSchema": schema}})
+        while True:
+            message = self._read()
+            if message is None:
+                return {"action": "cancel"}
+            method = message.get("method")
+            if method is None and message.get("id") == identity:
+                result = message.get("result")
+                if isinstance(result, dict) and result.get("action") in ("accept", "decline"):
+                    return result
+                return {"action": "cancel"}
+            if method == "ping" and message.get("id") is not None:
+                self.send({"jsonrpc": "2.0", "id": message["id"], "result": {}})
+            elif method == "notifications/cancelled" and self.call is not None \
+                    and (message.get("params") or {}).get("requestId") == self.call:
+                return {"action": "cancel"}
+            else:
+                self.waiting.append(message)
+
+
+WIRE = Wire(sys.stdin, sys.stdout)
 
 
 class Refused(Exception):
@@ -102,8 +193,96 @@ def _store():
     return Store(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())
 
 
+def _clip(text, limit):
+    text = " ".join(text.split())
+    return text if len(text) <= limit else text[:limit - 1] + u"…"
+
+
+def _ask(fact):
+    """Show the person the form for one remark. Returns the wire's answer."""
+    from facts import render
+
+    text = "\n".join([
+        "Remember this for the project?",
+        "",
+        'You said: "%s"' % _clip(fact.get("quote", ""), 300),
+        "Applies: %s" % render.scope_of(fact).lower(),
+        "",
+        "Accept keeps it. Decline drops it for good. Escape leaves it for /facts:review.",
+    ])
+    why = {"type": "string", "title": "Why (optional)", "description": "The reason, if there is one.",
+           "maxLength": 300}
+    if fact.get("reason"):
+        why["default"] = fact["reason"]
+    return WIRE.ask(text, {"type": "object", "properties": {
+        "text": {"type": "string", "title": "Fact", "description": "One sentence. Edit the wording if needed.",
+                 "default": fact["text"], "maxLength": 200},
+        "why": why}, "required": ["text"]})
+
+
+def _settle(store, fact, source, session, answer, waiting=None):
+    """Do what the person answered in the form. Returns (outcome, line).
+
+    Outcome: `saved`, `declined`, `later` (they pressed Escape, or no form could
+    open) or `invalid` (their edit cannot be stored; the remark waits as it was).
+    `waiting` is the pending item when the remark came from the review list.
+    """
+    from facts import gate, pending, render, secrets, store as store_module
+
+    action = answer.get("action")
+    if action == "accept":
+        content = answer.get("content") if isinstance(answer.get("content"), dict) else {}
+        text = content.get("text")
+        text = " ".join(text.split()) if isinstance(text, str) and text.strip() else fact["text"]
+        final = dict(fact, text=text, tier="pending")
+        if isinstance(content.get("why"), str):
+            final.pop("reason", None)
+            if content["why"].strip():
+                final["reason"] = " ".join(content["why"].split())[:300]
+        problem = None
+        if len(text) > 200:
+            problem = "the edited text has %d characters and 200 is the most" % len(text)
+        elif not gate.one_sentence(text):
+            problem = "the edited text is more than one sentence"
+        if problem is None:
+            fact_id = store_module.new_fact_id()
+            try:
+                # Two events: what was proposed and kept, and the person's yes to it.
+                event = store.append("fact.added", fact=fact_id, session=session or "", source=source, **final)
+                store.append("fact.confirmed", fact=fact_id, session=session or "", source=source)
+            except secrets.SecretRefused as error:
+                problem = "the text holds %s, and nothing that holds a secret is kept" % ", ".join(error.reasons)
+            except store_module.InvalidEvent as error:
+                problem = str(error)
+        if problem is not None:
+            if waiting is None:
+                pending.add(store, fact, session, source)
+            return "invalid", 'Not saved: %s. "%s" waits for /facts:review.' % (problem, fact["text"])
+        if waiting is not None:
+            pending.remove(store, waiting["id"])
+        pending.settle(store, fact["text"])
+        return "saved", render.notice(event)
+    if action == "decline":
+        pending.decline(store, fact)
+        if waiting is not None:
+            pending.remove(store, waiting["id"])
+        pending.settle(store, fact["text"])
+        return "declined", 'Declined: "%s". It will not be offered again.' % fact["text"]
+    if waiting is None:
+        pending.add(store, fact, session, source)
+    return "later", 'Kept for later: "%s". Go through such remarks with /facts:review.' % fact["text"]
+
+
+def _later(store, fact, source, session, why):
+    from facts import pending
+
+    pending.add(store, fact, session, source)
+    return ("Not saved yet: %s. It waits for the person's yes or no. Show the person this line as it is:\n"
+            'Kept for later: "%s". Go through such remarks with /facts:review.' % (why, fact["text"]))
+
+
 def remember(arguments):
-    from facts import gate, render, secrets, store as store_module, strategies
+    from facts import gate, pending, render, secrets, settings, store as store_module, strategies
 
     store = _store()
     kind = arguments.get("kind")
@@ -123,25 +302,72 @@ def remember(arguments):
     decision = strategy.admit(arguments, context)
     if decision.tier == "duplicate":
         return decision.hint
-    if decision.tier != "active":
+    if decision.tier == "refuse":
         raise Refused("Not saved. %s" % decision.hint)
+    fact, source = decision.fact, decision.source
     try:
-        event = store.append("fact.added", fact=store_module.new_fact_id(), session=session or "",
-                             source=decision.source, **decision.fact)
+        if decision.tier == "amend":
+            store.append("fact.confirmed", fact=fact["fact"], session=session or "", source="user-quote",
+                         reason=decision.reason)
+            return ('Saved. Show the person this line as it is:\nReason added to "%s": %s (%s).'
+                    % (fact["text"], decision.reason, fact["fact"]))
+        if decision.tier == "pending":
+            return _later(store, fact, source, session, "facts are saved from the main conversation only, "
+                                                        "and this call came from a subagent")
+        why = settings.why(gate.call_settings(store, arguments).get("why"))
+        if decision.tier == "active":
+            if why == "form" and "reason" not in fact and WIRE.can_ask():
+                # The person chose to be asked for the why of every rule: their form, not counted.
+                outcome, line = _settle(store, fact, source, session, _ask(fact))
+            else:
+                event = store.append("fact.added", fact=store_module.new_fact_id(), session=session or "",
+                                     source=source, **fact)
+                pending.settle(store, fact["text"])
+                text = "Saved. Show the person this line as it is:\n%s" % render.notice(event)
+                if why == "ask" and "reason" not in fact:
+                    text += ("\nNo reason is recorded. Ask the person why, once, in one short line. If they "
+                             "answer, call remember again with the same text and quote and their answer as "
+                             "reason; if they do not, leave it.")
+                return text
+        else:  # ask: they said it, but not as a rule
+            if pending.is_declined(store, fact):
+                raise Refused("Not saved. The person already said no to this remark; do not offer it again. "
+                              "If they now state it as a rule, quote those words.")
+            if pending.find(store, fact["text"]) is not None:
+                return "Not saved yet: this remark already waits for the person's yes or no (/facts:review)."
+            if not WIRE.can_ask():
+                return _later(store, fact, source, session, "the form cannot open here")
+            if not pending.form_allowed(store, session):
+                return _later(store, fact, source, session, "%d forms were already shown in this session"
+                              % pending.FORM_LIMIT)
+            outcome, line = _settle(store, fact, source, session, _ask(fact))
     except secrets.SecretRefused as error:
         raise Refused("Not saved: the text holds %s. Nothing that holds a secret is kept. Say the fact "
                       "without the value." % ", ".join(error.reasons))
     except store_module.InvalidEvent as error:
         raise Refused("Not saved. %s" % error)
-    return "Saved. Show the person this line as it is:\n%s" % render.notice(event)
+    if outcome == "saved":
+        return "Saved: the person confirmed it in the form. Show them this line as it is:\n%s" % line
+    if outcome == "declined":
+        return "Not saved: the person said no in the form. Do not offer it again. Say no more than:\n%s" % line
+    if outcome == "later":
+        return ("Not saved yet: the person left the form for later. Do not ask them about it. "
+                "Show them this line as it is:\n%s" % line)
+    return "%s Tell the person." % line
 
 
 def list_facts(arguments):
     from facts import recall, render
 
-    facts = sorted(_store().current(), key=lambda fact: (fact.get("ts", ""), fact["fact"]))
+    from facts import pending
+
+    store = _store()
+    facts = sorted(store.current(), key=lambda fact: (fact.get("ts", ""), fact["fact"]))
+    waiting = len(pending.items(store))
+    waiting = "\n%d remark%s for the person's yes or no: /facts:review." % (
+        waiting, " waits" if waiting == 1 else "s wait") if waiting else ""
     if not facts:
-        return "No facts are recorded for this project yet."
+        return "No facts are recorded for this project yet." + waiting
     about = arguments.get("about")
     if isinstance(about, str) and recall.words(about):
         wanted = recall.words(about)
@@ -158,7 +384,7 @@ def list_facts(arguments):
     lines = []
     for fact in facts:
         lines.append("%s [%s]" % (render.fact_line(fact), render.scope_of(fact).lower()))
-    return "\n".join(lines)
+    return "\n".join(lines) + waiting
 
 
 def forget(arguments):
@@ -186,7 +412,45 @@ def forget(arguments):
     return 'Ended: "%s" (%s). It stays in the history and is no longer brought up.' % (fact["text"], wanted)
 
 
-HANDLERS = {"remember": remember, "list": list_facts, "forget": forget}
+def review(arguments):
+    """Walk the waiting remarks, one form each. Escape stops the walk; the rest keep waiting."""
+    from facts import gate, pending, typed
+
+    store = _store()
+    waiting = pending.items(store)
+    if not waiting:
+        return "Nothing waits for review."
+    if not WIRE.can_ask():
+        return "The form cannot open here, so nothing was changed. %d waiting:\n%s" % (
+            len(waiting), "\n".join('- "%s"' % item["fact"]["text"] for item in waiting))
+    session, _ = gate.find_call(store, arguments)
+    known = set(typed.normalise(fact.get("text", "")).rstrip(".") for fact in store.current())
+    lines = []
+    left = len(waiting)
+    for item in waiting:
+        fact = item["fact"]
+        # The project may have moved on since the remark was made.
+        _, hint = gate.check_matchers(fact.get("matchers"), store.files())
+        if hint or typed.normalise(fact["text"]).rstrip(".") in known:
+            pending.remove(store, item["id"])
+            left -= 1
+            lines.append('Dropped: "%s". %s' % (
+                fact["text"], "It names a path that is no longer in the project." if hint
+                else "It is already known."))
+            continue
+        answer = _ask(fact)
+        outcome, line = _settle(store, fact, item.get("source") or "user-quote", session, answer, waiting=item)
+        if outcome == "later":
+            break
+        lines.append(line)
+        if outcome in ("saved", "declined"):
+            left -= 1
+    if left:
+        lines.append("%d still wait%s: /facts:review." % (left, "s" if left == 1 else ""))
+    return "Show the person these lines as they are:\n%s" % "\n".join(lines)
+
+
+HANDLERS = {"remember": remember, "list": list_facts, "forget": forget, "review": review}
 
 
 def call_tool(name, arguments):
@@ -219,6 +483,7 @@ def answer(message):
     if not isinstance(params, dict):
         params = {}
     if method == "initialize":
+        WIRE.capabilities = params.get("capabilities") or {}
         result = {"protocolVersion": params.get("protocolVersion") or PROTOCOL,
                   "capabilities": {"tools": {}},
                   "serverInfo": {"name": NAME, "version": VERSION},
@@ -226,6 +491,7 @@ def answer(message):
     elif method == "tools/list":
         result = {"tools": TOOLS}
     elif method == "tools/call":
+        WIRE.call = identity
         text, failed = call_tool(params.get("name"), params.get("arguments"))
         result = {"content": [{"type": "text", "text": text}], "isError": failed}
     elif method == "ping":
@@ -243,19 +509,12 @@ def main():
     if root not in sys.path:
         sys.path.insert(0, root)
     while True:
-        line = sys.stdin.readline()
-        if not line:
+        message = WIRE.receive()
+        if message is None:
             return 0
-        try:
-            message = json.loads(line)
-        except ValueError:
-            continue
-        if not isinstance(message, dict):
-            continue
         reply = answer(message)
         if reply is not None:
-            sys.stdout.write(json.dumps(reply) + "\n")
-            sys.stdout.flush()
+            WIRE.send(reply)
 
 
 if __name__ == "__main__":

@@ -102,7 +102,7 @@ def fold(events):
         ended = state["status"] in ("retired", "expired")
         if kind == "fact.confirmed" and not ended:
             state["status"] = "active"
-            for field in ("text", "lifetime"):
+            for field in ("text", "lifetime", "reason"):
                 if field in event:
                     state[field] = event[field]
         elif kind == "fact.retired" and not ended:
@@ -238,6 +238,16 @@ class Store(object):
 
     def read_local(self, name):
         return self._read(os.path.join("local", name))
+
+    def delete_local(self, name):
+        """Remove a file under local/, if it is there."""
+        path = os.path.normpath(os.path.join(self.root, "local", name))
+        if not path.startswith(os.path.join(self.root, "local") + os.sep):
+            raise ValueError("not inside %s/local: %s" % (FOLDER, name))
+        try:
+            os.remove(path)
+        except OSError:
+            pass
 
     def _read(self, name):
         try:

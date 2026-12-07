@@ -61,11 +61,11 @@ class Quote(GateCase):
         decision = self.admit(text="Deploys happen on Fridays.")
         self.assertIn("does not share a word", decision.hint)
 
-    def test_a_passing_remark_is_refused(self):
+    def test_a_passing_remark_is_for_the_person_to_decide(self):
         gate.save_prompt(self.store_, "s1", "the client retries on 500 quite often")
         decision = self.admit(quote="the client retries on 500", text="The client retries on 500.")
-        self.assertEqual(decision.tier, "refuse")
-        self.assertIn("lasting rule or decision", decision.hint)
+        self.assertEqual((decision.tier, decision.source), ("ask", "user-quote"))
+        self.assertEqual(decision.fact["text"], "The client retries on 500.")
 
     def test_a_temporary_remark_is_refused(self):
         gate.save_prompt(self.store_, "s1", "for now we use port 3001, never 3000")
@@ -74,8 +74,9 @@ class Quote(GateCase):
         self.assertEqual(decision.tier, "refuse")
         self.assertIn("'for now'", decision.hint)
 
-    def test_a_subagent_cannot_save(self):
-        self.assertIn("main conversation", self.admit(self.context(agent=True)).hint)
+    def test_a_subagent_gets_a_pending_fact_at_best(self):
+        self.assertEqual(self.admit(self.context(agent=True)).tier, "pending")
+        self.assertEqual(self.admit(self.context(agent=True), quote="we always deploy on Fridays").tier, "refuse")
 
     def test_a_prompt_with_a_secret_backs_no_quote(self):
         gate.save_prompt(self.store_, "s1", "we always use the key %s in tests" % helper.FAKE_KEY)
@@ -88,6 +89,32 @@ class StoredForm(GateCase):
     def test_text_is_one_short_sentence(self):
         self.assertIn("text is missing", self.admit(text=" ").hint)
         self.assertIn("at most 200", self.admit(text="pnpm " * 50).hint)
+
+    def test_text_is_one_sentence(self):
+        self.assertIn("one sentence", self.admit(text="Packages are installed with pnpm. Never use npm.").hint)
+        self.assertIn("one sentence", self.admit(text="Use pnpm! npm is out").hint)
+        for text in ("Packages (e.g. lodash) are installed with pnpm v9.1, never npm.",
+                     "Packages are installed with pnpm, i.e. never with npm etc. or yarn."):
+            self.assertEqual(self.admit(text=text).tier, "active", text)
+
+    def test_a_reason_the_person_gave_must_be_carried(self):
+        changes = dict(text="Handlers in api/ return Result and never throw.", matchers={"paths": ["api/"]},
+                       quote="in api/ handlers return Result, never throw, because the client retries on 500")
+        decision = self.admit(**changes)
+        self.assertEqual(decision.tier, "refuse")
+        self.assertIn("'because'", decision.hint)
+        decision = self.admit(reason="the client retries on 500", **changes)
+        self.assertEqual((decision.tier, decision.fact["reason"]), ("active", "the client retries on 500"))
+
+    def test_a_reason_given_later_is_added_to_the_known_fact(self):
+        known = dict(candidate(), fact="f-00000001")
+        decision = self.admit(self.context(facts=[known]), reason="The lockfile is pnpm's.")
+        self.assertEqual((decision.tier, decision.reason, decision.fact["fact"]),
+                         ("amend", "The lockfile is pnpm's.", "f-00000001"))
+        known["reason"] = "CI caches the pnpm store."
+        self.assertEqual(self.admit(self.context(facts=[known]), reason="The lockfile is pnpm's.").tier, "duplicate")
+        del known["reason"]
+        self.assertEqual(self.admit(self.context(facts=[known], agent=True), reason="x y").tier, "duplicate")
 
     def test_a_fact_needs_a_scope(self):
         self.assertIn("Say where the fact applies", self.admit(matchers=None).hint)
@@ -141,6 +168,22 @@ class Calls(GateCase):
 
     def test_with_one_live_session_a_missing_note_is_no_problem(self):
         self.assertEqual(gate.find_call(self.store_, {"anything": 1}), ("s1", False))
+
+
+class Nudge(helper.ProjectCase):
+    def test_wording_that_may_state_a_rule(self):
+        for text, expected in (
+                ("we use pnpm, never npm", ("we use", True)),
+                ("ok. From now on, tests go next to the code", ("from now on", True)),
+                ("Remember that we deploy from main", ("remember", True)),
+                ("which command would you run? do not run it", ("do not", False)),
+                ("do we always squash commits?", ("always", False)),
+                ("do you remember the port? we must keep it", ("must", True)),
+                ("I think we should keep handlers small", ("we should", False)),
+                ("read the README and tell me what this is", (None, False)),
+                ("use port 3001 for now, never 3000", (None, False)),
+                ("", (None, False))):
+            self.assertEqual(gate.nudge_word(text), expected, text)
 
 
 if __name__ == "__main__":

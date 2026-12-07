@@ -100,7 +100,7 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 300,
-      "description": "the why (fact.added), or why the fact ended or went stale"
+      "description": "the why (fact.added, or added later by fact.confirmed), or why the fact ended or went stale"
     },
     "lifetime": {
       "$ref": "#/definitions/lifetime"
@@ -327,7 +327,8 @@
             "branch",
             "source",
             "text",
-            "lifetime"
+            "lifetime",
+            "reason"
           ]
         },
         "required": [

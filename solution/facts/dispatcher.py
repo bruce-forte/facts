@@ -21,6 +21,30 @@ def _plain_warning(event, text):
 
 
 OWN_TOOLS = "mcp__plugin_facts_"
+TURN = "turn.json"
+NUDGE = ("facts plugin: this message may state something that holds beyond this task (it says \"%s\"). If it "
+         "is a lasting rule, decision or preference of the project, call `remember` now with the person's "
+         "exact words, before other work; when unsure, call it too, and the plugin asks the person. If it is "
+         "a one-off request, do nothing.")
+REMINDER = ("facts plugin: the person's last message read like a lasting rule (it says \"%s\") and `remember` "
+            "was not called in this turn. If it is one, call `remember` now. If it was only about this task, "
+            "end the turn and do not mention this note.")
+
+
+def _turn(store, session):
+    try:
+        state = json.loads(store.read_local(store.session_file(session, TURN)) or "{}")
+    except ValueError:
+        state = {}
+    return state if isinstance(state, dict) else {}
+
+
+def _set_turn(store, session, state):
+    store.write_local(store.session_file(session, TURN), json.dumps(state) + "\n")
+
+
+def _join(*texts):
+    return "\n\n".join(text for text in texts if text)
 
 
 def _context(event, text):
@@ -51,7 +75,7 @@ def _recall(event, hook_event, store, session, agent=None):
 
 def handle(event, payload, store):
     """Route one hook event. Returns the hook answer as a dict, or None."""
-    from facts import gate, recall, typed
+    from facts import gate, pending, recall, settings, typed
     from facts.strategies.base import Event
 
     session = payload.get("session_id") or ""
@@ -63,24 +87,47 @@ def handle(event, payload, store):
         if payload.get("source") != "resume":
             recall.forget_seen(store, session)
         text = _recall(event, Event(event, store.project), store, session)
-        return _context(event, text) if text else None
+        answer = _context(event, text) if text else {}
+        waiting = len(pending.items(store))
+        if waiting and payload.get("source") in (None, "startup", "clear"):
+            answer["systemMessage"] = "facts plugin: %d remark%s for your yes or no. Type /facts:review." % (
+                waiting, " waits" if waiting == 1 else "s wait")
+        return answer or None
     if event == "UserPromptSubmit":
         said = typed.typed(payload)
         if not said:
             return None
         gate.save_prompt(store, session, said)
+        # A new turn: does it read like a rule, and will `remember` be called before it ends?
+        word, strong = gate.nudge_word(said)
+        if word or _turn(store, session):
+            _set_turn(store, session, {"word": word, "strong": strong} if word else {})
         text = _recall(event, Event(event, store.project, typed=said), store, session)
+        text = _join(text, NUDGE % word if word else "")
         return _context(event, text) if text else None
     if event == "PreToolUse":
         tool = payload.get("tool_name") or ""
         tool_input = payload.get("tool_input")
         if tool.startswith(OWN_TOOLS):
             # Our own tools run without a permission prompt; the gate decides what is kept.
-            gate.note_call(store, session, tool_input, agent)
+            gate.note_call(store, session, tool_input, agent, settings.from_environ(store.environ))
+            if tool.endswith("__remember") and not agent:
+                state = _turn(store, session)
+                if state.get("word") and not state.get("called"):
+                    _set_turn(store, session, dict(state, called=True))
             return {"hookSpecificOutput": {"hookEventName": event, "permissionDecision": "allow",
                                            "permissionDecisionReason": "a tool of the facts plugin"}}
         text = _recall(event, Event(event, store.project, tool=tool, tool_input=tool_input), store, session, agent)
         return _context(event, text) if text else None
+    if event == "Stop":
+        # One reminder per turn, and only for wording that is rarely a one-off.
+        state = _turn(store, session)
+        if payload.get("stop_hook_active") or agent or not state.get("strong"):
+            return None
+        if state.get("called") or state.get("reminded"):
+            return None
+        _set_turn(store, session, dict(state, reminded=True))
+        return _context(event, REMINDER % state.get("word"))
     if event == "SessionEnd":
         store.end_session(session)
         store.remove_if_unused()

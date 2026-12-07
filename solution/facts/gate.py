@@ -23,18 +23,45 @@ MATCHER_ENTRIES = 10
 MATCHER_LENGTH = 300
 
 # Words that make a remark a rule or a decision rather than a passing comment.
-DIRECTIVES = ("always", "never", "must", "don't", "dont", "do not", "we use", "from now on", "remember")
-_DIRECTIVE = re.compile(r"(?<![a-z0-9])(?:%s)(?![a-z0-9])" % "|".join(re.escape(word) for word in DIRECTIVES))
+# The weak ones are as common in a one-off request ("do not run it").
+STRONG = ("always", "never", "must", "we use", "from now on", "remember")
+WEAK = ("don't", "dont", "do not")
+DIRECTIVES = STRONG + WEAK
+# Softer wording: not enough to save without asking, enough to bring `remember` to mind.
+SOFT = ("we should", "we prefer", "i prefer", "i'd prefer", "i would prefer", "i'd rather", "i would rather",
+        "we usually", "we tend to", "we agreed", "we decided", "let's use", "lets use", "let's keep", "lets keep",
+        "going forward", "make sure", "convention", "the rule is", "by default", "every time", "in this project",
+        "in this repo", "should never", "should always", "should not", "shouldn't", "should stay", "should be kept",
+        "would be nice", "would be nicer", "would be better", "is better", "are better", "we like", "i like")
+
+
+def _any_of(words):
+    return re.compile(r"(?<![a-z0-9])(?:%s)(?![a-z0-9])" % "|".join(re.escape(word) for word in words))
+
+
+_DIRECTIVE = _any_of(DIRECTIVES)
+_STRONG = _any_of(STRONG)
+_NUDGE = _any_of(DIRECTIVES + SOFT)
+# The person said why: the fact must carry it.
+_REASON = _any_of(("because", "so that", "in order to", "otherwise"))
+_ABBREVIATION = re.compile(r"(?<![a-z])(?:e\.g|i\.e|etc|vs|approx|incl|no)\.", re.I)
+_SENTENCE_END = re.compile(r"[.!?][\"')\]]*\s+\S")
 
 
 class Decision(object):
-    """What the gate says about a candidate: `active`, `duplicate` or `refuse`."""
+    """What the gate says about a candidate.
 
-    def __init__(self, tier, hint="", source=None, fact=None):
+    `active`: save it now. `ask`: the person decides in the form. `pending`: keep it
+    for review, with no form. `duplicate`: already known. `amend`: already known,
+    and this call brings the reason it lacked. `refuse`: not kept, `hint` says why.
+    """
+
+    def __init__(self, tier, hint="", source=None, fact=None, reason=None):
         self.tier = tier
         self.hint = hint
         self.source = source
         self.fact = fact
+        self.reason = reason
 
     def __repr__(self):
         return "Decision(%r, %r)" % (self.tier, self.hint)
@@ -84,28 +111,46 @@ def call_key(arguments):
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:20]
 
 
-def note_call(store, session, arguments, agent):
-    """Hook side: a call to one of our tools is about to run in this session."""
-    store.write_local(store.session_file(session, CALL_PREFIX + call_key(arguments)),
-                      json.dumps({"session": session, "agent": bool(agent)}) + "\n")
+def note_call(store, session, arguments, agent, settings=None):
+    """Hook side: a call to one of our tools is about to run in this session.
+
+    The note also carries the plugin's settings, which only hooks are given.
+    """
+    note = {"session": session, "agent": bool(agent)}
+    if settings:
+        note["settings"] = settings
+    store.write_local(store.session_file(session, CALL_PREFIX + call_key(arguments)), json.dumps(note) + "\n")
 
 
-def find_call(store, arguments):
-    """Server side: (session id, from a subagent) for a call, or (None, False) when unknown."""
-    notes = store.session_files(CALL_PREFIX + call_key(arguments))
-    for _, text in reversed(notes):
+def _note(store, arguments):
+    for _, text in reversed(store.session_files(CALL_PREFIX + call_key(arguments))):
         try:
             note = json.loads(text)
         except ValueError:
             continue
         if isinstance(note, dict) and isinstance(note.get("session"), str):
-            return note["session"], bool(note.get("agent"))
+            return note
+    return None
+
+
+def find_call(store, arguments):
+    """Server side: (session id, from a subagent) for a call, or (None, False) when unknown."""
+    note = _note(store, arguments)
+    if note is not None:
+        return note["session"], bool(note.get("agent"))
     # No note (the hook did not run, or the arguments were changed on the way):
     # with one live session in this checkout there is no doubt whose call it is.
     live = store.session_files(PROMPTS)
     if len(live) == 1:
         return live[0][0], False
     return None, False
+
+
+def call_settings(store, arguments):
+    """Server side: the settings the hook saw for this call; empty when unknown."""
+    note = _note(store, arguments)
+    found = note.get("settings") if note else None
+    return found if isinstance(found, dict) else {}
 
 
 # ---- the checks -------------------------------------------------------------------
@@ -127,6 +172,37 @@ def check_quote(quote, fact_text, typed_texts):
 
 def is_directive(quote):
     return _DIRECTIVE.search(typed.normalise(quote)) is not None
+
+
+def nudge_word(text):
+    """(word, strong) for wording in typed text that may state a lasting rule, else (None, False).
+
+    Strong means a sentence that is not a question holds one of the STRONG words:
+    only then is a turn that ends without a `remember` call worth one reminder.
+    Text with a temporary marker gives nothing: such a remark is not kept.
+    """
+    normal = typed.normalise(text)
+    if lifetime.temporary_word(normal):
+        return None, False
+    found = _NUDGE.search(normal)
+    if not found:
+        return None, False
+    for sentence in re.findall(r"[^.!?\n]+[.!?]*", " ".join((text or "").split()).casefold()):
+        strong = _STRONG.search(typed.normalise(sentence))
+        if strong and not sentence.rstrip().endswith("?"):
+            return strong.group(0), True
+    return found.group(0), False
+
+
+def one_sentence(text):
+    """True when the text is one sentence: nothing follows its first full stop."""
+    return _SENTENCE_END.search(_ABBREVIATION.sub("", text)) is None
+
+
+def stated_reason(quote):
+    """The word that opens a reason in the person's words ("because"), or None."""
+    found = _REASON.search(typed.normalise(quote))
+    return found.group(0) if found else None
 
 
 def check_matchers(matchers, files):
@@ -177,10 +253,10 @@ def named_paths(quote, files):
 def admit(candidate, context):
     """Decide about a candidate fact.
 
-    `candidate`: text, kind, quote, matchers, always, as Claude supplied them.
+    `candidate`: text, kind, quote, reason, matchers, always, as Claude supplied them.
     `context`: `typed` (texts of the session), `facts` (current facts), `files`
     (project files) and `agent` (the call came from a subagent).
-    On `active` the decision's `fact` holds the checked fields to store.
+    On `active`, `ask` and `pending` the decision's `fact` holds the checked fields to store.
     """
     text = " ".join((candidate.get("text") or "").split())
     quote = " ".join((candidate.get("quote") or "").split())
@@ -188,9 +264,9 @@ def admit(candidate, context):
         return refuse("text is missing: the fact in one sentence.")
     if len(text) > 200:
         return refuse("The fact must be one sentence of at most 200 characters. It has %d." % len(text))
-    if context.get("agent"):
-        return refuse("Facts are saved from the main conversation only, not from a subagent. "
-                      "Report it to the main conversation instead.")
+    if not one_sentence(text):
+        return refuse("The fact must be one sentence. Save one fact per call; if the person stated two "
+                      "rules, call remember once for each.")
     if not quote:
         return refuse("quote is missing: the person's own words, copied exactly from their message. "
                       "Without them a fact is not saved.")
@@ -201,10 +277,6 @@ def admit(candidate, context):
     if marker:
         return refuse("The person said %r, so this holds for a while, not for good. Facts that end are not "
                       "kept yet; follow it in this session and do not save it." % marker)
-    if not is_directive(quote):
-        return refuse("The quote does not read as a lasting rule or decision (no always, never, must, "
-                      "don't, we use, from now on). If the person means it to last, ask them to say so; "
-                      "do not save a passing remark.")
     matchers, hint = check_matchers(candidate.get("matchers"), context.get("files") or [])
     if hint:
         return refuse(hint)
@@ -213,11 +285,17 @@ def admit(candidate, context):
         if named:
             return refuse("The person named %s, which is in this project. Put it in matchers.paths, so the "
                           "fact comes up there and not elsewhere." % ", ".join("`%s`" % path for path in named))
+    reason = " ".join((candidate.get("reason") or "").split())[:300]
+    if not reason and stated_reason(quote):
+        return refuse("The person said why (%r is in the quote). Pass that in `reason`, in their words."
+                      % stated_reason(quote))
     always = candidate.get("always") is True
     facts = context.get("facts") or []
     same = typed.normalise(text).rstrip(".")
     for fact in facts:
         if typed.normalise(fact.get("text", "")).rstrip(".") == same:
+            if reason and not fact.get("reason") and not context.get("agent"):
+                return Decision("amend", fact=fact, reason=reason)
             return Decision("duplicate", "Already known as %s; nothing was added." % fact["fact"], fact=fact)
     if not matchers and not always:
         return refuse("Say where the fact applies: matchers.paths for a folder or files, matchers.commands "
@@ -228,11 +306,16 @@ def admit(candidate, context):
                       "instead of always: true." % ALWAYS_LIMIT)
     stored = {"kind": candidate.get("kind"), "text": text, "quote": quote, "lifetime": {"type": "permanent"},
               "tier": "active"}
-    reason = " ".join((candidate.get("reason") or "").split())
     if reason:
-        stored["reason"] = reason[:300]
+        stored["reason"] = reason
     if matchers:
         stored["matchers"] = matchers
     if always:
         stored["always"] = True
+    if context.get("agent"):
+        # Nothing is saved on a subagent's word: the person looks at it first.
+        return Decision("pending", source="user-quote", fact=stored)
+    if not is_directive(quote):
+        # They said it, but not as a rule (no always, never, must, ...): the person decides.
+        return Decision("ask", source="user-quote", fact=stored)
     return Decision("active", source="user-quote", fact=stored)

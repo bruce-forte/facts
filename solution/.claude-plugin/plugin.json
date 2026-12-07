@@ -4,5 +4,18 @@
   "description": "Keeps a project's decisions, rules and lessons, and brings each back where it applies.",
   "author": {
     "name": "Bruce Forte"
+  },
+  "userConfig": {
+    "why": {
+      "type": "string",
+      "title": "When a rule comes with no reason",
+      "description": "save: keep the rule without asking. ask: keep it, and Claude asks you why once. form: a form with a Why field opens before the rule is kept.",
+      "options": [
+        "save",
+        "ask",
+        "form"
+      ],
+      "default": "save"
+    }
   }
 }

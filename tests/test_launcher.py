@@ -40,7 +40,8 @@ class LauncherCase(helper.ProjectCase):
         done = subprocess.run(
             [os.path.join(self.bin, "sh"), os.path.join(plugin, "run.sh"), event],
             input=json.dumps(payload) if stdin is None else stdin, cwd=self.project,
-            env={"PATH": self.bin, "CLAUDE_PROJECT_DIR": self.project, "HOME": self.project},
+            env=dict({"PATH": self.bin, "CLAUDE_PROJECT_DIR": self.project, "HOME": self.project},
+                     **getattr(self, "environ", {})),
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True, timeout=30)
         return done
 

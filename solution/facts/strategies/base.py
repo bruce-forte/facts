@@ -17,7 +17,7 @@ class Strategy(object):
     kinds = ()
 
     def admit(self, candidate, context):
-        """A gate.Decision for a candidate fact: active, duplicate or refuse."""
+        """A gate.Decision for a candidate fact: active, ask, pending, duplicate, amend or refuse."""
         raise NotImplementedError
 
     def match(self, event, facts):
