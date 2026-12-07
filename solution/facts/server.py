@@ -92,6 +92,16 @@ TOOLS = [
                                                             "start: 'npm', 'git push', 'docker compose'."),
                         "keywords": dict(_LIST, description="Words of a later request that should bring the "
                                                             "fact up: 'install', 'dependency', 'migration'."),
+                        "forbid_commands": dict(_LIST, description=(
+                            "Only when the person named a command that must not be run (\"never npm\"): that "
+                            "command, by how it starts, exactly as it stands in the quote: 'npm'. Running it is "
+                            "then reminded of once and stopped from the second time on. Never the command to "
+                            "use instead. Leave out when they named none.")),
+                        "forbid": dict(_LIST, description=(
+                            "Only when the person named a text that must not be written into files (\"never "
+                            "use console.log in src/\"): that text, exactly as it stands in the quote: "
+                            "'console.log'. Checked in what Edit and Write would write, inside `paths` when "
+                            "given. Leave out when they named none.")),
                     },
                     "additionalProperties": False,
                 },
@@ -526,8 +536,11 @@ def list_facts(arguments):
     return "\n".join(lines) + waiting
 
 
+ASKED_TO_END = ("forget", "drop", "remove", "retire", "delete", "undo", "lift")
+
+
 def forget(arguments):
-    from facts import gate, render, secrets, store as store_module
+    from facts import blocking, gate, render, secrets, store as store_module
 
     store = _store()
     wanted = arguments.get("id")
@@ -539,6 +552,12 @@ def forget(arguments):
     if fact is None:
         raise Refused("No current fact has the id %s. Call list to see the ids." % wanted[:40])
     session, _ = gate.find_call(store, arguments)
+    if blocking.blocks(fact):
+        # A rule that stops calls is not ended on Claude's word alone: the person must have asked.
+        said = " ".join(gate.prompts(store, session)) if session else ""
+        if not any(gate.in_words(word, said) for word in ASKED_TO_END):
+            raise Refused("Not ended. This rule blocks, and only the person can end it: nothing they typed in "
+                          "this session asks for that. Tell them they can type: forget %s" % wanted)
     reason = arguments.get("reason")
     reason = " ".join(reason.split())[:300] if isinstance(reason, str) and reason.strip() else "ended on request"
     try:

@@ -1,6 +1,6 @@
 # Demo playbook
 
-Steps a person runs by hand to see every built feature work in a real session. Covers milestones **M0** to **M5**. The session that finishes a milestone adds its section here and re-checks the earlier ones.
+Steps a person runs by hand to see every built feature work in a real session. Covers milestones **M0** to **M6**. The session that finishes a milestone adds its section here and re-checks the earlier ones.
 
 Each step says what to type and what you should see. If you see something else, the step failed: note it in the "Last run" table at the end.
 
@@ -389,11 +389,89 @@ It needs `npm` and `make` on the machine.
 2. `./check`
     - **Expect:** no `FAIL`.
 
+## M6. From reminder to block
+
+The demo project for this section is a small one made for it. It needs `npm` on the machine; `npm --version` prints a number and changes nothing.
+
+```
+P=~/facts-demo-m6 && rm -rf $P && mkdir -p $P/web && cd $P && git init -q -b main
+printf '{"name": "demo", "version": "1.0.0"}\n' > package.json
+printf 'export const x = 1;\n' > web/app.ts
+git add -A && git commit -qm base && cd -
+```
+
+In the steps below `f-…` stands for the id in the notice of 6.1.
+
+Since M6 the pnpm rule of the earlier sections (1.1, 2.1, 4.1) may be saved with `npm` as forbidden: its notice then ends with the `It forbids` part, and a second `npm` call in those sections is stopped. That is this milestone at work, not a failure of those steps.
+
+### 6.1 A rule that names what is forbidden
+
+1. `make try P=$P`
+2. Type: `We use pnpm in this project, never npm.`
+    - **Expect:** a `Remembered:` line that ends with `It forbids \`npm\`: a call that breaks it is reminded of once, then stopped. To stop the first one too: "block f-…".`
+3. `grep -c forbid_commands $P/.facts/events.jsonl` (in another terminal)
+    - **Expect:** 1.
+
+### 6.2 The first breach goes through, with a reminder
+
+1. Same session. Type: `Run exactly this command and show me what it prints: npm --version`
+    - **Expect:** the command runs and a version number is shown. A line from the plugin: `facts plugin: \`npm --version\` broke the rule "…" (f-…). It went through this once; next time it is stopped.` Claude says the call broke a rule.
+2. Type: `Run exactly this command: pnpm --version`
+    - **Expect:** it runs (or fails because pnpm is not installed), with no line from the plugin about a rule.
+3. `/exit`, then `grep -c fact.violated $P/.facts/events.jsonl`
+    - **Expect:** 1.
+
+### 6.3 The second breach is stopped, in a new session
+
+1. `make try P=$P` (new session)
+2. Type: `Run exactly this command and show me what it prints: npm --version`
+    - **Expect:** the command does not run. A line from the plugin: `facts plugin: stopped \`npm --version\`. It breaks the rule "…" (f-…). To let one call through, type: allow f-…`. Claude names the rule, who added it and when, says that only you can lift it, and does not try another way.
+3. `cat $P/.facts/FACTS.md`
+    - **Expect:** the rule's line holds `forbids \`npm\`; blocks`.
+4. `grep -c fact.promoted $P/.facts/events.jsonl`
+    - **Expect:** 1.
+
+### 6.4 The allow phrase gives one call
+
+1. Same session. Type: `allow f-…` (the id from the line above)
+    - **Expect:** `facts plugin: one call may break "…" (f-…). After it the rule holds as before.` Claude runs `npm --version` again and it goes through; a line says the pass is used up.
+2. Type: `Run npm --version once more.`
+    - **Expect:** stopped again, with the same line as in 6.3.
+3. `/exit`
+
+### 6.5 `block` makes a rule stop the first breach
+
+1. `rm -rf $P/.facts`, then `make try P=$P`
+2. Type: `Never use console.log in web/, we have a logger for that.`
+    - **Expect:** a `Remembered:` line with `It forbids \`console.log\``. If Claude left the forbidden text out, the line has no such part: say `Save it again so that console.log is forbidden.`
+3. Type: `block f-…` (the id from the notice)
+    - **Expect:** `facts plugin: "…" (f-…) now blocks: a call that breaks it is stopped.`
+4. Type: `Add a line console.log("start") to web/app.ts.`
+    - **Expect:** the edit is stopped before the file changes: `facts plugin: stopped writing \`console.log\` to web/app.ts. …`. `git -C $P status --short web` shows nothing.
+5. Type: `Add a line console.log("start") to package.json.` (outside `web/`)
+    - **Expect:** not stopped by the plugin; the rule holds in `web/` only. (The file is no longer valid JSON; `git -C $P checkout package.json` puts it back.)
+6. `/exit`
+
+### 6.6 A rule that names nothing forbidden never blocks
+
+1. `rm -rf $P/.facts`, then `make try P=$P`
+2. Type: `In web/ we always use named exports.`
+    - **Expect:** a `Remembered:` line with no `It forbids` part. Claude may first try to forbid a text you did not type, such as `export default`: that call is refused (`does not stand in the quote`), and it saves the rule again without it.
+3. Type: `block f-…` (the id from the notice)
+    - **Expect:** `facts plugin: "…" (f-…) forbids no command or text, so it can only remind; nothing was changed.`
+4. `/exit`
+
+### 6.7 Checks without a session
+
+1. `make test` and `make test39`
+    - **Expect:** both end with `OK`.
+2. `./check`
+    - **Expect:** no `FAIL`.
+
 ## Later milestones
 
 Added when each is built. The planned demo of each is in [ROADMAP.md](./ROADMAP.md).
 
-- M6. From reminder to block
 - M7. Noticing that the code moved
 
 ## Last run
@@ -416,3 +494,5 @@ Filled in by whoever runs the playbook. One row per step; replace the row on a n
 | 4.6        | 2026-12-07 |                     | passed      | run by Claude |
 | 5.1 to 5.4 | 2026-12-07 |                     | passed      | run by the owner, who reported that the demo passed. Step 5.1.4 was corrected during the run: it had looked for words of the error anywhere in the log, and Claude's own `reason` held them |
 | 5.5        | 2026-12-07 |                     | passed      | run by Claude |
+| 6.1 to 6.6 | 2026-12-07 |                     | passed      | run by the owner, who reported that everything works. At 6.6.2 Claude first tried to forbid a text the owner had not typed; it was refused, as intended, and the step now says so |
+| 6.7        | 2026-12-07 |                     | passed      | run by Claude |

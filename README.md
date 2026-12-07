@@ -6,7 +6,7 @@ It is an entry for the "Never say it twice" challenge. The brief is in [docs/INS
 
 ## Status
 
-Work in progress. Built so far (milestones M0 to M5):
+Work in progress. Built so far (milestones M0 to M6):
 
 - **Remembering.** When you state a lasting rule or decision in your own words ("we use pnpm, never npm"), Claude saves it through the plugin's `remember` tool and shows a one-line notice with an undo. The plugin checks the quote against what you typed in the session: words you did not type, pasted text and anything a subagent says are refused.
 - **Bringing back.** In a later session the fact returns by itself, with who said it, when and why: always-on facts at session start, the others when your request, a file or a command matches. A rule about `api/` comes up when work touches `api/` and nowhere else. Each fact is shown once per session, at most two per event.
@@ -20,7 +20,9 @@ Work in progress. Built so far (milestones M0 to M5):
 
 - **Lessons from failures.** The plugin watches which check fails and what then passes: `npm test` fails, `make test` works. Claude is then nudged to record a lesson, and the next session runs `make test` first. When the check passed with no file edited in between, the lesson is saved at once with a `Learned:` notice and an undo; after edits, which is most often an ordinary bug fix, you are asked in the form. Only the two commands are kept, never their output. A lesson is in Claude's words, not yours: the log marks it as `evidence` and points at what was seen.
 
-Not built yet: blocking, and noticing that code moved.
+- **From reminder to block.** When you name what must not happen ("never npm", "never use console.log in `web/`"), the rule carries it as forbidden: a command, or a text in what Claude writes to a file. The first call that breaks the rule goes through with a reminder; the second, in any session, is stopped before it runs, and so is every later one. The message says what was stopped, the rule, who added it, when and why, and how to lift it. Only you can: type `allow f-…` (the rule's id) for one call, or ask to forget the rule. Type `block f-…` to make a rule stop the first breach too. Both phrases are read from what you type, never taken from Claude. A rule that names nothing forbidden, and every lesson, can remind but never block. Text written through a shell command is not checked.
+
+Not built yet: noticing that code moved.
 
 ## Install
 

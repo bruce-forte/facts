@@ -36,3 +36,4 @@ fails, grep returns `1`
 ## Misc
 
 - I've noticed that there is no subcommand (eg: `/facts:list`) to list all the facts, or something similar. I can instruct the agent to list them, but it would be nice to have an "official" way to do this.
+- I have to type in the `id` of the rule to allow forbidden calls once using `allow f-...`. This is bad UX, can we do better? Maybe a `/facts:allow` subcommand that gives us a list? Same stands for `block`

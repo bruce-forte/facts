@@ -2,7 +2,7 @@
 
 The design as it stands on 2026-12-06, with every later amendment folded in. Read this before building. It says what was decided, not why; the reasons and the evidence are in [research/ideas-vs-requirements.md](./research/ideas-vs-requirements.md) and the files it links. The build order is in [ROADMAP.md](./ROADMAP.md). If this file and a research file disagree, this file is the newer one.
 
-Milestones M0 to M5 are built: the launcher, the dispatcher, the store, the event schema, the secret check, the MCP server with `remember`, `list`, `forget` and `review`, the quote check, recall, the form for doubtful remarks, the pending list, the capture nudge, the one setting, lifetimes, the sweep that ends facts at session start, replacing a fact with look-alikes and `supersedes`, and lessons from a check that failed and then passed. The rest is not. Parts marked "verified" were checked in a running Claude Code 2.1.337 on Linux ([research/prototype-results.md](./research/prototype-results.md)); the rest is design.
+Milestones M0 to M6 are built: the launcher, the dispatcher, the store, the event schema, the secret check, the MCP server with `remember`, `list`, `forget` and `review`, the quote check, recall, the form for doubtful remarks, the pending list, the capture nudge, the one setting, lifetimes, the sweep that ends facts at session start, replacing a fact with look-alikes and `supersedes`, lessons from a check that failed and then passed, and the block of a rule that was broken twice. The rest is not. Parts marked "verified" were checked in a running Claude Code 2.1.337 on Linux ([research/prototype-results.md](./research/prototype-results.md)); the rest is design.
 
 ## What it is
 
@@ -27,7 +27,7 @@ store: one write function -> secret check -> schema check -> .facts/
 - **Launcher** (`run.sh <event>`, started with `sh`): finds `python3` and runs the dispatcher with `-I -B`, so nothing in the user's project or environment can be imported and no cache is written into the plugin folder. It always exits 0. On macOS it does not start the `/usr/bin/python3` stub when the Command Line Tools are missing, because the stub opens an install dialog.
 - **One warning per session.** The warning is a `systemMessage` in the hook answer. If `python3` is missing or cannot run the program, the launcher has nowhere to note that it warned, so it warns at SessionStart only. If the dispatcher crashes, it writes the error to `local/errors.log` and warns once, remembered in the session's folder under `local/`; if it cannot write that either, it falls back to SessionStart only.
 - **Dispatcher**: one program for all hook events. Routing is by event, tool and path, with no model call.
-- **Strategies**: one per fact kind, four operations: `admit(candidate)` gives active, pending, ask or refuse; `match(event, facts)` gives the facts relevant to an event; `render(facts, budget)` gives the text to inject; `enforce(event, facts)` gives allow or deny with a reason. The MVP ships `RulesStrategy` for the kinds decision, rule and lesson. Guidelines and ontologies are later strategies and must need no change to the dispatcher or the store.
+- **Strategies**: one per fact kind, four operations: `admit(candidate)` gives active, pending, ask or refuse; `match(event, facts)` gives the facts relevant to an event; `render(facts, budget)` gives the text to inject; `enforce(event, facts)` gives the facts a tool call breaks, each with the entry that was hit; what follows from a breach (a reminder, then a deny) is the same for every kind and lives in `blocking.py`. The MVP ships `RulesStrategy` for the kinds decision, rule and lesson. Guidelines and ontologies are later strategies and must need no change to the dispatcher or the store.
 - **MCP server**: stdio, standard library, started through the launcher (`run.sh mcp-server`, so with the same `python3 -I -B`), `alwaysLoad`. Without `python3` it does not start, and the SessionStart warning has said why. Guidance for Claude sits in its `instructions` string (verified: it reaches Claude even when tools are deferred). It must answer unknown methods with an error; Claude Code sends `server/discover` before `initialize` (verified).
 - **Store**: an append-only JSONL event log. Current facts are a fold of the log.
 - **Settings**: `userConfig` options in `plugin.json`, asked for when the plugin is installed. Claude Code gives them to hook processes only (`CLAUDE_PLUGIN_OPTION_<KEY>`), not to the MCP server, so the PreToolUse hook passes them on in the note it leaves for each call. One option so far: `why`, see "The gate", point 7.
@@ -43,7 +43,7 @@ store: one write function -> secret check -> schema check -> .facts/
   .gitignore         local/
   local/             this checkout only: pending.jsonl, declined.jsonl, asked.json, errors.log, and
     session/<id>/    prompts of the session, failure evidence (checks.json), recall state, the turn's nudge
-                     state, the count of forms shown
+                     state, the count of forms shown, unused passes (passes.json)
 ```
 
 Session data in `local/session/` is deleted at session end, and at the next session start for every session but the current one (a resumed or compacted session keeps its own). Pending and declined facts stay. A pending remark is kept in `local/pending.jsonl` with its checked fields and is in the log only once the person accepted it; a declined one is kept in `local/declined.jsonl` as hashes of its text and of the quote, nothing readable.
@@ -79,8 +79,8 @@ All of these are set by plugin code, never by Claude.
 | `fact.retired` | `reason` | ended by a person |
 | `fact.expired` | `reason` (the condition that was met) | ended by its lifetime |
 | `fact.violated` | `tool`, `matched` | a tool call hit the rule's matcher |
-| `fact.promoted` | | the rule now denies |
-| `fact.allowed_once` | | the person typed the allow phrase |
+| `fact.promoted` | | the rule now denies: source `system` after the second violation, `user-quote` when the person typed `block <id>` |
+| `fact.allowed_once` | | the person typed `allow <id>`; source `user-quote` |
 | `fact.stale` / `fact.unstale` | `reason` | an anchor is gone, or was restored |
 | `fact.anchor_moved` | `from`, `to` | a rename was followed |
 | `lesson.evidence` | `check` (what is checked: `test`, `build`, …), `failed`, `passed` (the two commands) | a check failed and later passed; written when a lesson cites it, source `system` |
@@ -94,14 +94,14 @@ The fact carried by `fact.added`:
 | `quote` | the user's words, verbatim, for `user-quote` facts |
 | `reason` | the why |
 | `lifetime` | `{type, value?}`, see "Lifetime"; `until-text-gone` may carry `path`, and `until-branch-merged` carries `at` and `new`, set by the plugin |
-| `matchers` | `paths`, `commands`, `keywords`, `forbid`; see "Matchers" |
+| `matchers` | `paths`, `commands`, `keywords`, `forbid`, `forbid_commands`; see "Matchers" |
 | `always` | true for the always-on list |
 | `enforcement` | `remind` or `block` |
 | `anchors` | list of `{path, symbol?, hash, commit?}`; no `commit` outside git |
 | `evidence` | ids of `lesson.evidence` events, for lessons |
 | `tier` | `active` or `pending` |
 
-A fact is current when it has a `fact.added` (and, if pending, a `fact.confirmed`), and no `fact.retired`, no `fact.expired`, and no later `fact.added` that supersedes it. A replacement counts while it holds: a pending one replaces nothing; retiring the replacement brings the old fact back, which is the undo; and a replacement that ends by itself (`fact.expired`) brings the old fact back too. In a chain (A replaced by B, B by C) only the last one is current. Violations are counted from `fact.violated` events. The fold does not depend on the order of lines in the file, which a union merge can change.
+A fact is current when it has a `fact.added` (and, if pending, a `fact.confirmed`), and no `fact.retired`, no `fact.expired`, and no later `fact.added` that supersedes it. A replacement counts while it holds: a pending one replaces nothing; retiring the replacement brings the old fact back, which is the undo; and a replacement that ends by itself (`fact.expired`) brings the old fact back too. In a chain (A replaced by B, B by C) only the last one is current. Violations are counted from `fact.violated` events, and a fact with two of them counts as promoted also without a `fact.promoted` event (two branches that each saw one breach, merged). The fold does not depend on the order of lines in the file, which a union merge can change.
 
 ## `remember`
 
@@ -113,7 +113,7 @@ A PreToolUse hook answers `allow` for the plugin's own tools. Without it every c
 
 **Which session a call belongs to.** The server is one process for the whole run of Claude Code and is not told the session id, which changes on `/clear`. The same PreToolUse hook therefore leaves a note in the session's folder, named by a hash of the call's arguments, with the session id and whether the call came from a subagent. The server computes the same hash and reads the note (verified: the arguments arrive unchanged). With no note and exactly one live session in the checkout, that session is taken; otherwise the session is unknown and no quote verifies.
 
-Built so far: `text`, `kind`, `quote`, `reason`, `lifetime`, `matchers` (`paths`, `commands`, `keywords`), `always`, `supersedes` and `evidence`. `quote` is required except for a lesson. `review` takes nothing and walks the pending list. `list` takes optional words to narrow by, or `history: true` for the facts that no longer hold, each with what became of it (replaced by which fact, ended by a person, ended by itself; the last 30); `forget` takes a fact id and writes `fact.retired` with source `inferred`.
+Built so far: `text`, `kind`, `quote`, `reason`, `lifetime`, `matchers` (`paths`, `commands`, `keywords`, `forbid`, `forbid_commands`), `always`, `supersedes` and `evidence`. `enforcement` is not a field of `remember`: Claude cannot mark a rule hard. `quote` is required except for a lesson. `review` takes nothing and walks the pending list. `list` takes optional words to narrow by, or `history: true` for the facts that no longer hold, each with what became of it (replaced by which fact, ended by a person, ended by itself; the last 30); `forget` takes a fact id and writes `fact.retired` with source `inferred`; for a rule that blocks it is refused unless the person typed a word that asks for it in this session (forget, drop, remove, retire, delete, undo, lift).
 
 ## The gate: keeping non-facts out
 
@@ -172,15 +172,34 @@ Written by Claude in `remember`, validated by the plugin: relative, no `..`, a p
 - `paths`: globs on the file a tool touches. `api/` and `api` cover the folder; `api/*.ts` and `src/**/*.sql` are globs from the top of the project; a name without a slash (`*.sql`) matches at any depth.
 - `commands`: prefix or pattern on a Bash command. `npm` matches every command of a shell line that starts with it (`cd web && npm ci`, `CI=1 npm test`), not `pnpm`; an entry with `*` is a glob over one command.
 - `keywords`: words in the typed prompt.
-- `forbid`: a text pattern in written content.
+- `forbid_commands`: commands that must not be run, by how they start, matched like `commands`. Each entry is also added to `commands`, so the rule comes up there.
+- `forbid`: a text that must not be written into a file, at least three characters. It is looked for, as written and not inside a longer name, in what Write, Edit, MultiEdit and NotebookEdit would write, in files under the rule's `paths` (anywhere in the project when it has none, never in `.facts/`). An edit that only keeps a line that already had the text does not count. Bash is not checked.
 
-Only `paths`, `commands` and `forbid` can count a violation or back a deny. Word similarity may remind, never block.
+`paths`, `commands` and `keywords` say where a fact applies and only ever bring it up. Only `forbid` and `forbid_commands` can count a violation or back a deny (owner's decision, 2026-12-07: with "every `commands` hit counts", a rule saved with `commands: [npm, pnpm]` would block pnpm; in the first live run Claude wrote exactly that). Word similarity may remind, never block.
+
+**What may be forbidden.** Every `forbid` and `forbid_commands` entry must stand in the person's quote as words of its own (`npm` does not stand in "pnpm"), otherwise the call is refused with a hint. A lesson forbids nothing (owner, 2026-12-07): it is in Claude's words. A replacement that inherits the old fact's matchers does not inherit what it forbade.
 
 ## Blocking
 
-A violation is a tool call that hits a rule's matcher. First: the call goes through, a reminder is added, `fact.violated` is written. Second, in any session: `fact.promoted`, and this and later matching calls are denied (verified: a deny holds in bypass-permissions mode). A rule can be marked `block` from the start.
+Built in M6. The four points marked "owner" were decided by the owner on 2026-12-07, one question at a time; the rest was put to the owner as one list and accepted.
 
-The deny reason says: what was stopped, the rule, who added it, when and why, the usual alternative, and how to lift it. To lift it once, the person types `allow <fact id>`; the UserPromptSubmit hook sees the typed text and grants one pass for the next matching call. A lasting change means retiring or editing the rule.
+**A violation** is a tool call that breaks what a current fact forbids (owner), in the main conversation or in a subagent. It is looked for on PreToolUse, where the exit code does not matter.
+
+- First: the call goes through. `fact.violated` is written (`tool`, and `matched`: the entry, never the command or the content), Claude gets a reminder with the result, the person one line.
+- Second, in any session and on any checkout that has the log (owner: the count is shared): `fact.violated` and `fact.promoted`, and the call is denied (verified: a deny holds in bypass-permissions mode).
+- Later: denied, and nothing is written.
+
+When a call breaks several rules and one of them blocks, the call is denied and nothing is counted for the others, because it did not run.
+
+**The deny reason** says what was stopped, the rule and its id, who added it, when and why, how it came to block (broken before, or set by a person), that the rule's own sentence names the usual way and that no other route should be tried, and how to lift it. There is no field for the alternative: the sentence of a rule carries it ("installed with pnpm, never npm"). The person sees one line with the allow phrase.
+
+**`allow <fact id>`**, typed by the person: one pass. The UserPromptSubmit hook reads it from the typed text, writes `fact.allowed_once` and keeps the pass in the session folder. The next call that breaks that rule goes through, uncounted, and uses the pass up; a call the rule does not cover leaves it. Typed twice it is still one pass. Unused, it is gone with the session.
+
+**`block <fact id>`**, typed by the person (owner): the rule blocks from now on, without waiting for two violations (`fact.promoted`, source `user-quote`). The notice of a saved rule that forbids something names the phrase. Claude cannot mark a rule hard.
+
+Both phrases are found anywhere in the typed text, not after a negation ("do not allow f-…"), never in pasted text or a subagent's prompt. A fact that forbids nothing answers that it can only remind.
+
+A lasting change means ending the rule (`forget`) or replacing it. A promoted rule is not demoted.
 
 ## Lifetime
 

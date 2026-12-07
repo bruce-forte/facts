@@ -83,7 +83,7 @@ def fold(events):
 
     A state is the fields of the fact's `fact.added` event plus `status`
     (active, pending, retired, expired or superseded), `violations`, `promoted`
-    and `stale`. The order of lines in the file does not matter: events are
+    (also true from the second violation on) and `stale`. The order of lines in the file does not matter: events are
     taken by time, and a fact is set up before anything that refers to it.
     """
     ordered = sorted(enumerate(events), key=lambda pair: (pair[1].get("ts", ""), pair[0]))
@@ -111,8 +111,11 @@ def fold(events):
             state.update(status="expired", ended=event["ts"], ended_reason=event.get("reason"))
         elif kind == "fact.violated":
             state["violations"] += 1
+            state["last_violation"] = event["ts"]
         elif kind == "fact.promoted":
             state["promoted"] = True
+            if event.get("source") == "user-quote":   # a person typed `block <id>`
+                state.update(promoted_by=event.get("author"), promoted_on=event["ts"])
         elif kind == "fact.stale":
             state.update(stale=True, stale_reason=event.get("reason"))
         elif kind == "fact.unstale":
@@ -121,6 +124,10 @@ def fold(events):
             for anchor in state.get("anchors") or []:
                 if anchor.get("path") == event.get("from"):
                     anchor["path"] = event.get("to")
+    for state in facts.values():
+        # Two branches that each saw one breach merge into two, with no promotion event.
+        if state["violations"] >= 2:
+            state["promoted"] = True
     # A replacement counts while it holds. A pending one replaces nothing;
     # retiring the replacement brings the old fact back (the undo), and so does
     # a replacement that ends by itself ("use bun for now" over "we use pnpm").

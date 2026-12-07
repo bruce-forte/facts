@@ -20,7 +20,10 @@ PROMPTS = "prompts.jsonl"
 CALL_PREFIX = "call-"
 QUOTE_WORDS = 3
 ALWAYS_LIMIT = 10
-MATCHER_KINDS = ("paths", "commands", "keywords")
+MATCHER_KINDS = ("paths", "commands", "keywords", "forbid", "forbid_commands")
+# What a rule forbids, as against where it applies. Only these can count a violation or block.
+FORBID_KINDS = ("forbid", "forbid_commands")
+FORBID_TEXT_LENGTH = 3
 MATCHER_ENTRIES = 10
 MATCHER_LENGTH = 300
 ALIKE_SHOWN = 3
@@ -224,11 +227,11 @@ def check_matchers(matchers, files):
     if matchers is None:
         return {}, None
     if not isinstance(matchers, dict):
-        return None, "matchers must be an object with paths, commands and keywords."
+        return None, "matchers must be an object with paths, commands, keywords, forbid and forbid_commands."
     cleaned = {}
     for kind, entries in matchers.items():
         if kind not in MATCHER_KINDS:
-            return None, "Unknown matcher %r. Use paths, commands or keywords." % kind
+            return None, "Unknown matcher %r. Use paths, commands, keywords, forbid or forbid_commands." % kind
         if entries is None:
             continue
         if not isinstance(entries, list) or not all(isinstance(entry, str) for entry in entries):
@@ -251,6 +254,39 @@ def check_matchers(matchers, files):
             return None, ("The path %r matches no file in this project. Use a folder or glob that exists, "
                           "relative to the top of the project." % pattern)
     return cleaned, None
+
+
+def in_words(entry, text):
+    """Does `entry` stand in `text` as words of its own? `npm` does not stand in "pnpm"."""
+    entry = typed.normalise(entry)
+    if not entry:
+        return False
+    return re.search(r"(?<![a-z0-9_-])%s(?![a-z0-9_-])" % re.escape(entry), typed.normalise(text)) is not None
+
+
+def check_forbid(matchers, kind, quote):
+    """None when what a fact forbids is in order, else the hint.
+
+    A forbidden command or text can stop a tool call, so Claude may not choose
+    it freely: every entry must stand in the person's own words, and a lesson,
+    which is in Claude's words, forbids nothing.
+    """
+    entries = [(name, entry) for name in FORBID_KINDS for entry in matchers.get(name) or []]
+    if not entries:
+        return None
+    if kind == "lesson" or not quote:
+        return ("A lesson forbids nothing: only a rule in the person's own words can stop a call. Leave "
+                "forbid and forbid_commands out; the lesson is still brought up.")
+    for name, entry in entries:
+        if name == "forbid" and len(entry) < FORBID_TEXT_LENGTH:
+            return "matchers.forbid: %r is too short to look for. Give at least %d characters." % (
+                entry, FORBID_TEXT_LENGTH)
+        if not in_words(entry, quote):
+            return ("matchers.%s: %r does not stand in the quote. What a rule forbids must be in the person's "
+                    "own words, exactly as they typed it (they said \"never npm\": forbid_commands [\"npm\"]). "
+                    "If they did not name it, leave it out: the rule is then brought up, and never blocks."
+                    % (name, entry))
+    return None
 
 
 def named_paths(quote, files):
@@ -417,11 +453,20 @@ def admit(candidate, context):
         given = lessons.matchers_for(cited, given)
     if old is not None and not given and candidate.get("always") is None:
         # A replacement applies where the old fact did, unless Claude says otherwise.
-        given = old.get("matchers")
+        # What the old fact forbade is not inherited: the new words did not say it.
+        given = dict((name, entries) for name, entries in (old.get("matchers") or {}).items()
+                     if name not in FORBID_KINDS)
         always = old.get("always") is True
     matchers, hint = check_matchers(given, context.get("files") or [])
     if hint:
         return refuse(hint)
+    hint = check_forbid(matchers, candidate.get("kind"), quote)
+    if hint:
+        return refuse(hint)
+    for entry in matchers.get("forbid_commands") or []:
+        # A forbidden command is also a place where the rule applies, so it is brought up there.
+        if entry not in matchers.setdefault("commands", []) and len(matchers["commands"]) < MATCHER_ENTRIES:
+            matchers["commands"].append(entry)
     if not matchers.get("paths"):
         named = named_paths(quote, context.get("files") or [])
         if named:

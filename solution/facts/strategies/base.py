@@ -29,5 +29,8 @@ class Strategy(object):
         return ""
 
     def enforce(self, event, facts):
-        """None to allow the tool call, or the reason to deny it."""
-        return None
+        """The facts a tool call breaks, as [(fact, the entry that was hit)].
+
+        What then happens (a reminder the first time, a deny from the second) is
+        the same for every kind of fact and is decided in `blocking.decide`."""
+        return []

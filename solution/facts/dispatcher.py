@@ -83,9 +83,20 @@ def _recall(event, hook_event, store, session, agent=None):
     return render.injected(event, "\n".join(lines))
 
 
+def _breaches(hook_event, store):
+    """The current facts a tool call breaks, as [(fact, the entry that was hit)]."""
+    from facts import strategies
+
+    facts = store.current()
+    found = []
+    for strategy in strategies.ALL:
+        found.extend(strategy.enforce(hook_event, [fact for fact in facts if fact.get("kind") in strategy.kinds]))
+    return found
+
+
 def handle(event, payload, store):
     """Route one hook event. Returns the hook answer as a dict, or None."""
-    from facts import gate, lifetime, pending, recall, render, settings, typed
+    from facts import blocking, gate, lifetime, pending, recall, render, settings, typed
     from facts.strategies.base import Event
 
     session = payload.get("session_id") or ""
@@ -131,10 +142,15 @@ def handle(event, payload, store):
         word, strong = gate.nudge_word(said)
         if word or _turn(store, session):
             _set_turn(store, session, {"word": word, "strong": strong} if word else {})
+        # `allow <id>` and `block <id>` are the person's alone: read here, never taken from Claude.
+        granted, lines = blocking.typed_phrases(store, session, said)
         text = _recall(event, Event(event, store.project, typed=said), store, session)
         temporary = word and lifetime.temporary_word(typed.normalise(said)) == word
-        text = _join(text, (FOR_A_WHILE if temporary else NUDGE) % word if word else "")
-        return _context(event, text) if text else None
+        text = _join(granted, text, (FOR_A_WHILE if temporary else NUDGE) % word if word else "")
+        answer = _context(event, text) if text else {}
+        if lines:
+            answer["systemMessage"] = "\n".join("facts plugin: %s" % line for line in lines)
+        return answer or None
     if event == "PreToolUse":
         tool = payload.get("tool_name") or ""
         tool_input = payload.get("tool_input")
@@ -147,8 +163,19 @@ def handle(event, payload, store):
                     _set_turn(store, session, dict(state, called=True))
             return {"hookSpecificOutput": {"hookEventName": event, "permissionDecision": "allow",
                                            "permissionDecisionReason": "a tool of the facts plugin"}}
-        text = _recall(event, Event(event, store.project, tool=tool, tool_input=tool_input), store, session, agent)
-        return _context(event, text) if text else None
+        hook_event = Event(event, store.project, tool=tool, tool_input=tool_input)
+        outcome = blocking.decide(store, session, tool, hook_event.tool_input, _breaches(hook_event, store))
+        recall.mark_seen(store, session, outcome.facts, agent)
+        if outcome.deny:
+            # Only a deny changes the call at hand; context would arrive with its result.
+            return {"hookSpecificOutput": {"hookEventName": event, "permissionDecision": "deny",
+                                           "permissionDecisionReason": outcome.deny},
+                    "systemMessage": "\n".join("facts plugin: %s" % line for line in outcome.lines)}
+        text = _join(outcome.context, _recall(event, hook_event, store, session, agent))
+        answer = _context(event, text) if text else {}
+        if outcome.lines:
+            answer["systemMessage"] = "\n".join("facts plugin: %s" % line for line in outcome.lines)
+        return answer or None
     if event in ("PostToolUse", "PostToolUseFailure"):
         if agent:
             return None   # nothing is captured from a subagent

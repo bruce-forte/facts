@@ -121,11 +121,11 @@ In the user's project, and nowhere else:
 - Lessons are recalled on a matching command before it is run again.
 - Demo: in a project where `npm test` fails and `make test` works, let Claude find that out. In the next session it runs `make test` first.
 
-**M6. From reminder to block.** Row: "Stop a rule being broken again".
+**M6. From reminder to block.** Built 2026-12-07; the owner ran the demo the same day and it passed. Row: "Stop a rule being broken again".
 
-- `forbid` and `commands` matchers checked on PreToolUse. First hit: allowed, reminder, `fact.violated`. Second hit: the rule is promoted and the call denied.
-- Deny message: what was stopped, the rule, who added it, when and why, the usual alternative, how to lift it.
-- One-time pass when the person types `allow <fact id>`; recorded as an event. Rules can be marked hard from the start.
+- `forbid` and `forbid_commands` matchers checked on PreToolUse; each entry must stand in the person's quote. `commands` alone never counts (owner's decision, 2026-12-07). First hit: allowed, reminder, `fact.violated`. Second hit: the rule is promoted and the call denied.
+- Deny message: what was stopped, the rule, who added it, when and why, the usual way (the rule's own sentence), how to lift it.
+- One-time pass when the person types `allow <fact id>`; recorded as an event. The person makes a rule hard from the start by typing `block <fact id>`. Lessons never block.
 - Demo: with the pnpm rule, make Claude run `npm install` twice. The second is blocked with the full message. Type the allow phrase; one call passes and the block returns.
 
 **M7. Noticing that the code moved.** Row: "Know when a rule stops applying", second half.

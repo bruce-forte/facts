@@ -173,7 +173,7 @@ class StoredForm(GateCase):
         self.assertEqual(gate.named_paths("never touch lib/ or and/or docs", ["api/users.ts"]), [])
 
     def test_matcher_shape(self):
-        self.assertIn("Unknown matcher", self.admit(matchers={"forbid": ["x"]}).hint)
+        self.assertIn("Unknown matcher", self.admit(matchers={"anchors": ["x"]}).hint)
         self.assertIn("list of strings", self.admit(matchers={"keywords": "install"}).hint)
         self.assertIn("at most 10", self.admit(matchers={"keywords": ["k%d" % n for n in range(11)]}).hint)
         self.assertIn("must be an object", self.admit(matchers=["api/"]).hint)

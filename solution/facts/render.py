@@ -1,6 +1,14 @@
 """Text made from facts: the FACTS.md list for people, and what is injected for Claude."""
 from . import lifetime as lifetimes
 
+FORBID_KINDS = ("forbid_commands", "forbid")
+
+
+def forbidden(fact):
+    """What the fact forbids, as one list: commands first, then texts."""
+    matchers = fact.get("matchers") or {}
+    return [entry for kind in FORBID_KINDS for entry in matchers.get(kind) or []]
+
 HEADER = (
     "# Project facts\n"
     "\n"
@@ -22,8 +30,10 @@ def scope_of(fact):
 
 def fact_line(fact):
     notes = [fact["kind"], fact["author"], fact["ts"][:10]]
-    if fact.get("enforcement") == "block" or fact.get("promoted"):
-        notes.append("blocks")
+    if forbidden(fact):
+        notes.append("forbids %s" % ", ".join("`%s`" % entry for entry in forbidden(fact)))
+        if fact.get("enforcement") == "block" or fact.get("promoted"):
+            notes.append("blocks")
     lifetime = fact.get("lifetime") or {}
     if lifetime.get("type", "permanent") != "permanent":
         notes.append("holds %s" % lifetimes.describe(lifetime))
@@ -76,12 +86,20 @@ def notice(fact, replaced=None):
     lifetime = fact.get("lifetime") or {}
     holds = " %s" % lifetimes.describe(lifetime) if lifetime.get("type", "permanent") != "permanent" else ""
     if replaced is not None:
-        return 'Replaced%s: "%s" is now "%s" (%s, %s). To undo: "forget %s".' % (
+        return 'Replaced%s: "%s" is now "%s" (%s, %s). To undo: "forget %s".%s' % (
             holds, " ".join(replaced["text"].split()), " ".join(fact["text"].split()), fact["kind"],
-            scope_of(fact).lower(), fact["fact"])
-    return '%s%s: "%s" (%s, %s). To undo: "forget %s".' % (
+            scope_of(fact).lower(), fact["fact"], _forbids_note(fact))
+    return '%s%s: "%s" (%s, %s). To undo: "forget %s".%s' % (
         "Learned" if fact.get("source") in ("evidence", "inferred") and fact.get("kind") == "lesson"
-        else "Remembered", holds, " ".join(fact["text"].split()), fact["kind"], scope_of(fact).lower(), fact["fact"])
+        else "Remembered", holds, " ".join(fact["text"].split()), fact["kind"], scope_of(fact).lower(), fact["fact"],
+        _forbids_note(fact))
+
+
+def _forbids_note(fact):
+    if not forbidden(fact):
+        return ""
+    return ' It forbids %s: a call that breaks it is reminded of once, then stopped. To stop the first one too: "block %s".' % (
+        ", ".join("`%s`" % entry for entry in forbidden(fact)), fact["fact"])
 
 
 def back(fact):

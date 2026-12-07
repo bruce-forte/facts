@@ -147,6 +147,16 @@
             "maxLength": 300
           },
           "uniqueItems": true
+        },
+        "forbid_commands": {
+          "type": "array",
+          "maxItems": 10,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "uniqueItems": true
         }
       },
       "additionalProperties": false
