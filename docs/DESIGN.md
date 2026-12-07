@@ -2,7 +2,7 @@
 
 The design as it stands on 2026-12-06, with every later amendment folded in. Read this before building. It says what was decided, not why; the reasons and the evidence are in [research/ideas-vs-requirements.md](./research/ideas-vs-requirements.md) and the files it links. The build order is in [ROADMAP.md](./ROADMAP.md). If this file and a research file disagree, this file is the newer one.
 
-Milestones M0 to M3 are built: the launcher, the dispatcher, the store, the event schema, the secret check, the MCP server with `remember`, `list`, `forget` and `review`, the quote check, recall, the form for doubtful remarks, the pending list, the capture nudge, the one setting, lifetimes and the sweep that ends facts at session start. The rest is not. Parts marked "verified" were checked in a running Claude Code 2.1.337 on Linux ([research/prototype-results.md](./research/prototype-results.md)); the rest is design.
+Milestones M0 to M4 are built: the launcher, the dispatcher, the store, the event schema, the secret check, the MCP server with `remember`, `list`, `forget` and `review`, the quote check, recall, the form for doubtful remarks, the pending list, the capture nudge, the one setting, lifetimes, the sweep that ends facts at session start, and replacing a fact with look-alikes and `supersedes`. The rest is not. Parts marked "verified" were checked in a running Claude Code 2.1.337 on Linux ([research/prototype-results.md](./research/prototype-results.md)); the rest is design.
 
 ## What it is
 
@@ -101,7 +101,7 @@ The fact carried by `fact.added`:
 | `evidence` | ids of `lesson.evidence` events, for lessons |
 | `tier` | `active` or `pending` |
 
-A fact is current when it has a `fact.added` (and, if pending, a `fact.confirmed`), and no `fact.retired`, no `fact.expired`, and no later `fact.added` that supersedes it. A replacement counts once it is active itself: a pending one replaces nothing, and retiring the replacement brings the old fact back, which is the undo. Violations are counted from `fact.violated` events. The fold does not depend on the order of lines in the file, which a union merge can change.
+A fact is current when it has a `fact.added` (and, if pending, a `fact.confirmed`), and no `fact.retired`, no `fact.expired`, and no later `fact.added` that supersedes it. A replacement counts while it holds: a pending one replaces nothing; retiring the replacement brings the old fact back, which is the undo; and a replacement that ends by itself (`fact.expired`) brings the old fact back too. In a chain (A replaced by B, B by C) only the last one is current. Violations are counted from `fact.violated` events. The fold does not depend on the order of lines in the file, which a union merge can change.
 
 ## `remember`
 
@@ -113,7 +113,7 @@ A PreToolUse hook answers `allow` for the plugin's own tools. Without it every c
 
 **Which session a call belongs to.** The server is one process for the whole run of Claude Code and is not told the session id, which changes on `/clear`. The same PreToolUse hook therefore leaves a note in the session's folder, named by a hash of the call's arguments, with the session id and whether the call came from a subagent. The server computes the same hash and reads the note (verified: the arguments arrive unchanged). With no note and exactly one live session in the checkout, that session is taken; otherwise the session is unknown and no quote verifies.
 
-Built so far: `text`, `kind`, `quote`, `reason`, `lifetime`, `matchers` (`paths`, `commands`, `keywords`) and `always`. `review` takes nothing and walks the pending list. `list` takes optional words to narrow by; `forget` takes a fact id and writes `fact.retired` with source `inferred`.
+Built so far: `text`, `kind`, `quote`, `reason`, `lifetime`, `matchers` (`paths`, `commands`, `keywords`), `always` and `supersedes`. `review` takes nothing and walks the pending list. `list` takes optional words to narrow by, or `history: true` for the facts that no longer hold, each with what became of it (replaced by which fact, ended by a person, ended by itself; the last 30); `forget` takes a fact id and writes `fact.retired` with source `inferred`.
 
 ## The gate: keeping non-facts out
 
@@ -122,7 +122,7 @@ The gate's purpose is that nothing is stored that the user did not say or that d
 1. **What the person typed.** One shared function, used by every hook. From the UserPromptSubmit `prompt` it removes system and hook wrappers and `<pasted_content id="...">` blocks (verified wrapper), and it ignores prompts that begin with a tag such as `<task-notification>` (verified: the hook fires for those) and payloads that carry an `agent_id` (verified field). When unsure, the text was not typed.
 2. **Quote check.** Both sides are normalised (Unicode NFC, straight quotes, backticks dropped, collapsed whitespace, case ignored). The quote must be found in the typed text of this session, be at least three words long, and share a content word with the fact text.
 3. **Clear or doubtful.** Clear means: the quote verifies, and it contains a directive word (always, never, must, don't, do not, we use, from now on, remember) and shares a content word with the fact. Everything else is doubtful.
-4. **Tiers.** A clear fact is active at once, with a one-line notice and an undo. A doubtful fact opens the form. Doubtful means here: the quote verifies but holds no directive word. A quote that does not verify is refused, never asked about. A quote with a temporary word never gives a lasting fact unasked; see "Lifetime" for what it gives.
+4. **Tiers.** A clear fact is active at once, with a one-line notice and an undo. A doubtful fact opens the form. Doubtful means here: the quote verifies but holds no directive word. A quote that does not verify is refused, never asked about. A quote with a temporary word never gives a lasting fact unasked; see "Lifetime" for what it gives. A replacement of a current fact needs no directive word; see "Replacing a fact".
 5. **Lessons.** A lesson is active when it cites `lesson.evidence` events the hooks recorded: the same check, by command name, failed and then passed, with an edit or a command change in between, inside a bounded window. Permission denials and look-only commands do not count. Without evidence, the form.
 6. **Subagents.** Nothing is captured from a subagent. `remember` from a subagent gives a pending fact at best: if the quote verifies against what the person typed in the main conversation it goes to the pending list, with no form.
 7. **Stored form.** One sentence (nothing may follow the first full stop; `e.g.` and the like do not count); a reason present or asked for; not a duplicate; has a matcher or is always-on, otherwise refused with a hint. At most 10 always-on facts. If the quote names a folder or file of the project with a slash (`api/`), the fact must carry a `paths` matcher, otherwise it is refused with a hint: without this a folder rule was saved with keywords only and came up everywhere (seen in a live run).
@@ -145,7 +145,7 @@ While a form is open the server keeps reading: it answers pings, queues other re
 
 ## Capture
 
-- UserPromptSubmit spots decision wording in typed text and adds a nudge to call `remember`: the directive words, and softer wording such as "we should", "I prefer", "would be nicer". Text with a temporary word gets its own nudge, which asks for a `lifetime`; it never leads to the Stop reminder, because such a remark is as often a one-off.
+- UserPromptSubmit spots decision wording in typed text and adds a nudge to call `remember`: the directive words, softer wording such as "we should", "I prefer", "would be nicer", and the wording of a change ("we moved to", "we switched to", "we no longer"). The nudge says to pass `supersedes` when the remark changes a recorded fact. Text with a temporary word gets its own nudge, which asks for a `lifetime`; it never leads to the Stop reminder, because such a remark is as often a one-off.
 - Stop checks once per turn: nudged and no `remember` call (a refused call counts as a call), one reminder (verified: Stop context continues the turn). Only for strong wording (always, never, must, we use, from now on, remember) in a sentence that is not a question: "do not run it" and "do we always squash?" are too often one-offs to be worth an extra turn.
 - After a fail-then-pass, a nudge to record a lesson.
 
@@ -229,7 +229,27 @@ Checked in the SessionStart sweep and before a fact is shown.
 
 ## Replacing a fact
 
-`remember` returns look-alikes: same scope, similar words. Replacement is by id only. With the user's verified quote it is automatic, with a notice and an undo; when it is Claude's inference, the form. Exact duplicates are dropped. A pending or inferred fact never replaces an active one without confirmation. Old versions stay in the log.
+Built in M4. The four points marked "owner" were decided by the owner on 2026-12-07; the rest are choices made while building.
+
+**Look-alikes.** Before a new fact is saved, `remember` compares it with the current facts. A fact looks like the new one when:
+
+- both are about the same command (the first word of a `commands` entry), or share a `keywords` word: whatever their sentences say ("We use bun." against a rule on `npm`);
+- their `paths` overlap, or either of them is always-on (which overlaps every scope), and their sentences share a content word;
+- with no shared scope, their sentences share two content words.
+
+Words are compared by stem, a little more loosely than in recall (`managed`, `management`). The check errs towards hits: a wrong hit costs Claude one more call, a miss leaves two lines that may contradict each other.
+
+**Hold and ask Claude** (owner). With a look-alike and no `supersedes`, nothing is saved. The answer lists up to three look-alikes, closest first, with their ids, and Claude calls again with `supersedes`: the id of the fact the new one replaces, or `"none"` when it is a separate fact that holds beside them. For a duplicate it does not call again. A fact with the same sentence as a current one is dropped as before.
+
+**`supersedes`** takes the id of a current fact; anything else is refused. The new fact carries the id, and the fold takes the old one out of the current list. With no matchers and no `always` given, the replacement applies where the old fact did.
+
+**Automatic with the person's words** (owner). A replacement whose quote verifies is saved at once, also without a directive word ("we moved to bun"): it changes something that already was a fact. The notice names both (`Replaced: "old" is now "new" … To undo: "forget f-…"`). Everything else follows the usual rules: a quote that does not verify is refused, a subagent's replacement waits in the pending list, and a remark that opens the form for another reason (a condition word with `permanent`, the `why: form` setting) shows `Replaces: "old"` in it and replaces only on Accept. A pending fact never replaces an active one; if the old fact ended while the remark waited, it is saved as a fact of its own.
+
+**The undo** (owner). `forget` on the replacement brings the old fact back, and the answer says so (`"old" holds again (f-…)`).
+
+**A replacement that ends** (owner). "Use bun for now" over "we use pnpm" replaces the pnpm rule while it holds, so the two are never shown together. When it ends by itself the old fact holds again; the line at session start says so. The sweep looks again at a fact that came back, since its own end may have come in the meantime.
+
+**History.** `FACTS.md` and recall show current facts only. A replacement's line carries `replaced f-…`, which points at the history; `list` with `history: true` shows the old fact and what replaced it. Old versions stay in the log.
 
 ## Secrets
 

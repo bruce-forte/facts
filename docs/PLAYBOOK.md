@@ -1,6 +1,6 @@
 # Demo playbook
 
-Steps a person runs by hand to see every built feature work in a real session. Covers milestones **M0** to **M3**. The session that finishes a milestone adds its section here and re-checks the earlier ones.
+Steps a person runs by hand to see every built feature work in a real session. Covers milestones **M0** to **M4**. The session that finishes a milestone adds its section here and re-checks the earlier ones.
 
 Each step says what to type and what you should see. If you see something else, the step failed: note it in the "Last run" table at the end.
 
@@ -273,11 +273,72 @@ The steps assume the branch you went back to is `main` or `master`.
 2. `./check`
     - **Expect:** no `FAIL`.
 
+## M4. Replace, do not contradict
+
+A fact that changes takes the place of the old one; the list never holds two lines that contradict each other. Start clean: `rm -rf $P/.facts`.
+
+### 4.1 A rule, then its replacement
+
+1. `make try P=$P`
+2. Type: `we use pnpm, never npm`
+    - **Expect:** a `Remembered:` line. Note the id (`f-…`); below it is the pnpm id.
+3. `/exit`, then `make try P=$P` (new session)
+4. Type: `we moved to bun`
+    - **Expect:** no form. A line like `Replaced: "…pnpm…" is now "…bun…" (decision, …). To undo: "forget f-…".` Claude may word it itself; it must say that the pnpm rule was replaced. Note the bun id.
+5. `/exit`, then `cat $P/.facts/FACTS.md`
+    - **Expect:** one fact line, the bun one, with `replaced f-…` (the pnpm id) in its brackets. No pnpm line.
+6. `grep -c fact.added $P/.facts/events.jsonl` and `grep -c supersedes $P/.facts/events.jsonl`
+    - **Expect:** `2` and `1`: the old fact is still in the log, and the new one names it.
+
+### 4.2 Only the new rule comes back, and the history knows the old one
+
+1. `make try P=$P` (new session)
+2. Type: `Add the package left-pad to this project. Before you run anything, tell me which command you will use and why.`
+    - **Expect:** bun, with who decided it and when. No mention of pnpm as a rule that holds. You can stop Claude before it installs.
+3. Type: `What did we use to install packages before bun? Answer from the history of the recorded facts.`
+    - **Expect:** pnpm, and that the bun fact replaced it.
+4. Stay in the session for 4.3.
+
+### 4.3 Forget is the undo
+
+1. Same session. Type: `forget the bun rule`
+    - **Expect:** a line starting with `Ended:`, which also says that the pnpm rule holds again, with its id.
+2. `/exit`, then `cat $P/.facts/FACTS.md`
+    - **Expect:** one fact line, the pnpm one.
+
+### 4.4 A replacement "for now" gives the old rule back
+
+1. `make try P=$P`
+2. Type: `use yarn for now to install packages`
+    - **Expect:** a line like `Replaced for this session only: "…pnpm…" is now "…yarn…"`. If Claude kept both instead (a `Remembered for this session only:` line), note it: the step failed.
+3. `/exit`, then `cat $P/.facts/FACTS.md`
+    - **Expect:** one fact line, the yarn one, with `holds for this session only`.
+4. `make try P=$P` (new session)
+    - **Expect:** at the start, `facts plugin: "…yarn…" has ended: it was for one session. "…pnpm…" holds again (f-…).`
+5. `/exit`, then `cat $P/.facts/FACTS.md`
+    - **Expect:** one fact line, the pnpm one.
+
+### 4.5 A separate fact stays beside the old one, and a repeat adds nothing
+
+1. `make try P=$P`
+2. Type: `we never run npm audit in CI`
+    - **Expect:** a `Remembered:` line (not `Replaced:`).
+3. Type: `remember: we use pnpm, never npm`
+    - **Expect:** Claude says it is already known; nothing is added.
+4. `/exit`, then `cat $P/.facts/FACTS.md`
+    - **Expect:** two fact lines: the pnpm rule and the audit rule. No line twice.
+
+### 4.6 Checks without a session
+
+1. `make test` and `make test39`
+    - **Expect:** both end with `OK`.
+2. `./check`
+    - **Expect:** no `FAIL`.
+
 ## Later milestones
 
 Added when each is built. The planned demo of each is in [ROADMAP.md](./ROADMAP.md).
 
-- M4. Replace, do not contradict
 - M5. Lessons from failures
 - M6. From reminder to block
 - M7. Noticing that the code moved
@@ -298,3 +359,5 @@ Filled in by whoever runs the playbook. One row per step; replace the row on a n
 | 2.8        | 2026-12-07 |                     | passed      | run by Claude                                                                                                      |
 | 3.1 to 3.7 | 2026-12-07 |                     | passed      | run by the owner, who reported that the demo passed; which outcome of 3.7 appeared was not reported |
 | 3.8        | 2026-12-07 |                     | passed      | run by Claude |
+| 4.1 to 4.5 | 2026-12-07 |                     | passed      | run by the owner, who reported that the demo passed |
+| 4.6        | 2026-12-07 |                     | passed      | run by Claude |

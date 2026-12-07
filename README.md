@@ -6,7 +6,7 @@ It is an entry for the "Never say it twice" challenge. The brief is in [docs/INS
 
 ## Status
 
-Work in progress. Built so far (milestones M0 to M3):
+Work in progress. Built so far (milestones M0 to M4):
 
 - **Remembering.** When you state a lasting rule or decision in your own words ("we use pnpm, never npm"), Claude saves it through the plugin's `remember` tool and shows a one-line notice with an undo. The plugin checks the quote against what you typed in the session: words you did not type, pasted text and anything a subagent says are refused.
 - **Bringing back.** In a later session the fact returns by itself, with who said it, when and why: always-on facts at session start, the others when your request, a file or a command matches. A rule about `api/` comes up when work touches `api/` and nowhere else. Each fact is shown once per session, at most two per event.
@@ -16,7 +16,9 @@ Work in progress. Built so far (milestones M0 to M3):
 
 - **Rules that end.** "Use port 3001 for now" holds for the session and is gone in the next one. "Leave `pricing/` alone until the `redesign` branch is merged" holds until local git shows the merge. A fact can also end after a date, when a branch is deleted, or when a path or a text is gone. Each session start ends what is over and says so in one line. A condition the plugin cannot check ("until the vendor answers") becomes a question at session start, once a day. A squash merge is not seen by local git: end such a rule with "forget …".
 
-Not built yet: replacing a fact, lessons from failures, blocking, and noticing that code moved.
+- **Replacing, not contradicting.** After "we use pnpm", say "we moved to bun": the new fact takes the place of the old one, and the notice names both. Before anything is saved the plugin compares it with the facts that hold; if one looks alike, Claude has to say whether the new fact replaces it or stands beside it. `.facts/FACTS.md` lists only what holds now, one line each. The old fact stays in the log, and "what did we use before?" shows it with what replaced it. "Forget the bun rule" is the undo: the pnpm rule holds again. A replacement "for now" gives the old rule back when it ends.
+
+Not built yet: lessons from failures, blocking, and noticing that code moved.
 
 ## Install
 

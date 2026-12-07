@@ -4,7 +4,7 @@ Design decisions and their reasons: [research/ideas-vs-requirements.md](./resear
 
 ## MVP
 
-Plan written 2026-12-06. Built so far: M0, M1, M2 and M3. Scope: the six acceptance rows and the no-secrets rule from [INSTRUCTIONS.md](./INSTRUCTIONS.md), one fact type handled by `RulesStrategy`. Platforms: Linux and macOS, interactive sessions, Python 3.9 or newer.
+Plan written 2026-12-06. Built so far: M0, M1, M2, M3 and M4. Scope: the six acceptance rows and the no-secrets rule from [INSTRUCTIONS.md](./INSTRUCTIONS.md), one fact type handled by `RulesStrategy`. Platforms: Linux and macOS, interactive sessions, Python 3.9 or newer.
 
 ### How the work is cut
 
@@ -105,9 +105,11 @@ In the user's project, and nowhere else:
 - Sweep at SessionStart ends facts whose condition is met and says so in one line. A condition the plugin cannot check becomes a question at session start.
 - Demo: "use port 3001 for now" is gone in the next session. "Leave `pricing/` alone until the `redesign` branch is merged" holds, then ends by itself in the first session after the merge.
 
-**M4. Replace, do not contradict.** Row: "Keep the instructions clean".
+**M4. Replace, do not contradict.** Built 2026-12-07; the owner ran the demo the same day and it passed. Row: "Keep the instructions clean".
 
-- `remember` returns look-alikes; `supersedes` by id; automatic with a verified quote, the form otherwise; exact duplicates dropped.
+- `remember` returns look-alikes and saves nothing until Claude says which it is; `supersedes` by id, or `none` for a separate fact; automatic with a verified quote, directive word or not; exact duplicates dropped.
+- Forgetting a replacement, or a replacement that ends by itself, brings the old fact back.
+- `list` with `history` shows what was replaced or ended.
 - `FACTS.md` shows only current facts, one line each, grouped by scope; history stays in the log.
 - Demo: after "we use pnpm", say "we moved to bun". One rule remains, the old one is in the history with what replaced it, and `FACTS.md` has no duplicate or contradiction.
 
