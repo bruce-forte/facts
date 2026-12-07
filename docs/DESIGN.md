@@ -2,7 +2,7 @@
 
 The design as it stands on 2026-12-06, with every later amendment folded in. Read this before building. It says what was decided, not why; the reasons and the evidence are in [research/ideas-vs-requirements.md](./research/ideas-vs-requirements.md) and the files it links. The build order is in [ROADMAP.md](./ROADMAP.md). If this file and a research file disagree, this file is the newer one.
 
-Milestones M0 to M4 are built: the launcher, the dispatcher, the store, the event schema, the secret check, the MCP server with `remember`, `list`, `forget` and `review`, the quote check, recall, the form for doubtful remarks, the pending list, the capture nudge, the one setting, lifetimes, the sweep that ends facts at session start, and replacing a fact with look-alikes and `supersedes`. The rest is not. Parts marked "verified" were checked in a running Claude Code 2.1.337 on Linux ([research/prototype-results.md](./research/prototype-results.md)); the rest is design.
+Milestones M0 to M5 are built: the launcher, the dispatcher, the store, the event schema, the secret check, the MCP server with `remember`, `list`, `forget` and `review`, the quote check, recall, the form for doubtful remarks, the pending list, the capture nudge, the one setting, lifetimes, the sweep that ends facts at session start, replacing a fact with look-alikes and `supersedes`, and lessons from a check that failed and then passed. The rest is not. Parts marked "verified" were checked in a running Claude Code 2.1.337 on Linux ([research/prototype-results.md](./research/prototype-results.md)); the rest is design.
 
 ## What it is
 
@@ -42,7 +42,7 @@ store: one write function -> secret check -> schema check -> .facts/
                      FACTS.md merge=union       (it is rebuilt from the log at the next SessionStart)
   .gitignore         local/
   local/             this checkout only: pending.jsonl, declined.jsonl, asked.json, errors.log, and
-    session/<id>/    prompts of the session, failure evidence, recall state, the turn's nudge
+    session/<id>/    prompts of the session, failure evidence (checks.json), recall state, the turn's nudge
                      state, the count of forms shown
 ```
 
@@ -83,7 +83,7 @@ All of these are set by plugin code, never by Claude.
 | `fact.allowed_once` | | the person typed the allow phrase |
 | `fact.stale` / `fact.unstale` | `reason` | an anchor is gone, or was restored |
 | `fact.anchor_moved` | `from`, `to` | a rename was followed |
-| `lesson.evidence` | `check` (command name), `failed`, `passed` (the two commands) | a check failed and later passed |
+| `lesson.evidence` | `check` (what is checked: `test`, `build`, …), `failed`, `passed` (the two commands) | a check failed and later passed; written when a lesson cites it, source `system` |
 
 The fact carried by `fact.added`:
 
@@ -113,7 +113,7 @@ A PreToolUse hook answers `allow` for the plugin's own tools. Without it every c
 
 **Which session a call belongs to.** The server is one process for the whole run of Claude Code and is not told the session id, which changes on `/clear`. The same PreToolUse hook therefore leaves a note in the session's folder, named by a hash of the call's arguments, with the session id and whether the call came from a subagent. The server computes the same hash and reads the note (verified: the arguments arrive unchanged). With no note and exactly one live session in the checkout, that session is taken; otherwise the session is unknown and no quote verifies.
 
-Built so far: `text`, `kind`, `quote`, `reason`, `lifetime`, `matchers` (`paths`, `commands`, `keywords`), `always` and `supersedes`. `review` takes nothing and walks the pending list. `list` takes optional words to narrow by, or `history: true` for the facts that no longer hold, each with what became of it (replaced by which fact, ended by a person, ended by itself; the last 30); `forget` takes a fact id and writes `fact.retired` with source `inferred`.
+Built so far: `text`, `kind`, `quote`, `reason`, `lifetime`, `matchers` (`paths`, `commands`, `keywords`), `always`, `supersedes` and `evidence`. `quote` is required except for a lesson. `review` takes nothing and walks the pending list. `list` takes optional words to narrow by, or `history: true` for the facts that no longer hold, each with what became of it (replaced by which fact, ended by a person, ended by itself; the last 30); `forget` takes a fact id and writes `fact.retired` with source `inferred`.
 
 ## The gate: keeping non-facts out
 
@@ -123,7 +123,7 @@ The gate's purpose is that nothing is stored that the user did not say or that d
 2. **Quote check.** Both sides are normalised (Unicode NFC, straight quotes, backticks dropped, collapsed whitespace, case ignored). The quote must be found in the typed text of this session, be at least three words long, and share a content word with the fact text.
 3. **Clear or doubtful.** Clear means: the quote verifies, and it contains a directive word (always, never, must, don't, do not, we use, from now on, remember) and shares a content word with the fact. Everything else is doubtful.
 4. **Tiers.** A clear fact is active at once, with a one-line notice and an undo. A doubtful fact opens the form. Doubtful means here: the quote verifies but holds no directive word. A quote that does not verify is refused, never asked about. A quote with a temporary word never gives a lasting fact unasked; see "Lifetime" for what it gives. A replacement of a current fact needs no directive word; see "Replacing a fact".
-5. **Lessons.** A lesson is active when it cites `lesson.evidence` events the hooks recorded: the same check, by command name, failed and then passed, with an edit or a command change in between, inside a bounded window. Permission denials and look-only commands do not count. Without evidence, the form.
+5. **Lessons.** A lesson needs no quote. It is active when it cites strong evidence the hooks recorded in this session; with weak evidence or none, the form. See "Lessons from failures".
 6. **Subagents.** Nothing is captured from a subagent. `remember` from a subagent gives a pending fact at best: if the quote verifies against what the person typed in the main conversation it goes to the pending list, with no form.
 7. **Stored form.** One sentence (nothing may follow the first full stop; `e.g.` and the like do not count); a reason present or asked for; not a duplicate; has a matcher or is always-on, otherwise refused with a hint. At most 10 always-on facts. If the quote names a folder or file of the project with a slash (`api/`), the fact must carry a `paths` matcher, otherwise it is refused with a hint: without this a folder rule was saved with keywords only and came up everywhere (seen in a live run).
 
@@ -147,7 +147,7 @@ While a form is open the server keeps reading: it answers pings, queues other re
 
 - UserPromptSubmit spots decision wording in typed text and adds a nudge to call `remember`: the directive words, softer wording such as "we should", "I prefer", "would be nicer", and the wording of a change ("we moved to", "we switched to", "we no longer"). The nudge says to pass `supersedes` when the remark changes a recorded fact. Text with a temporary word gets its own nudge, which asks for a `lifetime`; it never leads to the Stop reminder, because such a remark is as often a one-off.
 - Stop checks once per turn: nudged and no `remember` call (a refused call counts as a call), one reminder (verified: Stop context continues the turn). Only for strong wording (always, never, must, we use, from now on, remember) in a sentence that is not a question: "do not run it" and "do we always squash?" are too often one-offs to be worth an extra turn.
-- After a fail-then-pass, a nudge to record a lesson.
+- After a fail-then-pass, PostToolUse adds a nudge to record a lesson, with the evidence id. See "Lessons from failures".
 
 ## Recall
 
@@ -250,6 +250,29 @@ Words are compared by stem, a little more loosely than in recall (`managed`, `ma
 **A replacement that ends** (owner). "Use bun for now" over "we use pnpm" replaces the pnpm rule while it holds, so the two are never shown together. When it ends by itself the old fact holds again; the line at session start says so. The sweep looks again at a fact that came back, since its own end may have come in the meantime.
 
 **History.** `FACTS.md` and recall show current facts only. A replacement's line carries `replaced f-…`, which points at the history; `list` with `history: true` shows the old fact and what replaced it. Old versions stay in the log.
+
+## Lessons from failures
+
+Built in M5. The split into strong and weak evidence is the owner's decision of 2026-12-07; the rest are choices made while building.
+
+**What is watched.** PostToolUse and PostToolUseFailure, for Bash and the edit tools only (a `matcher` in `hooks.json`), in the main conversation only. Per session the plugin keeps, in `local/session/<id>/checks.json`, a count of these calls, when the last edit was, the open failures and the evidence found. It keeps commands, cut to 300 characters, and never output; a command that holds a secret is not kept.
+
+**A check** is a shell command that says what it does: a task word among its first words (`test`, `build`, `lint`, `typecheck`, `format`, `check`, `install`, `migrate`, `start`, `deploy`, or a tool that stands for one, such as `pytest` or `tsc`), or a program with subcommands (`docker compose up`). The task is the check's name, so `npm test` and `make test` are the same check. Look-only commands (`ls`, `cat`, `grep`, `git`, …), plain programs (`mkdir`, `python3 script.py`), interrupted and background runs do not count. Claude Code does not fire PostToolUseFailure for a permission denial.
+
+**A hidden exit code.** Claude often runs `npm test 2>&1 | tail` or `make test; echo $?`, which exit 0 whatever the check did (seen in the first live run: nothing was recorded). For a line with a pipe, `||` or a command after the check, the hook reads the output as it arrives: marks of failure (`npm error`, `FAILED`, `2 failed`, `Traceback`, `make: ***`, `exit: 1`, …) make it a failure; otherwise it is a pass, a sure one only with a mark of passing (`passed`, `ok`, `exit: 0`, …). Empty output says nothing.
+
+**Fail-then-pass.** A failure stays open for 20 watched calls. When the same check passes:
+
+- a file was edited in between: weak evidence (most often an ordinary bug fix);
+- no edit, and the command is another one (`npm test`, then `make test`) or a watched command passed in between (`npm install`): strong evidence;
+- no edit, the same program with other arguments: weak; the very same command again: nothing (a flake);
+- a pass that is not sure is never strong.
+
+**The nudge.** One per pair of commands, three per session, none when a current lesson already covers the passing command. It names both commands and the evidence id (`v-…`), and says what happens: saved at once, or the person is asked.
+
+**The lesson.** `remember` with `kind: lesson`, no quote, and `evidence`. The ids must be ones of this session; a made-up id is refused. The sentence must name the program that passed. The plugin adds the matchers itself: the two commands as `commands`, the task as a `keywords` entry, so that "run the tests" brings the lesson up at the prompt, before any command runs (context added on PreToolUse comes too late for that call). Strong evidence: `fact.added` with source `evidence` and the notice `Learned: …`. Weak evidence: the form, which says that Claude proposes it and what was seen. No evidence: the form, source `inferred`. From a subagent: the pending list. The `lesson.evidence` event is written to the log when a lesson cites it, once, before the fact; red-green cycles nobody cites leave nothing in the shared log. The `why` setting does not apply to such a lesson.
+
+A lesson the person states themselves ("tests run with make here, never npm") is an ordinary fact with a quote.
 
 ## Secrets
 

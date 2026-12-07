@@ -1,6 +1,6 @@
 # Demo playbook
 
-Steps a person runs by hand to see every built feature work in a real session. Covers milestones **M0** to **M4**. The session that finishes a milestone adds its section here and re-checks the earlier ones.
+Steps a person runs by hand to see every built feature work in a real session. Covers milestones **M0** to **M5**. The session that finishes a milestone adds its section here and re-checks the earlier ones.
 
 Each step says what to type and what you should see. If you see something else, the step failed: note it in the "Last run" table at the end.
 
@@ -335,11 +335,64 @@ A fact that changes takes the place of the old one; the list never holds two lin
 2. `./check`
     - **Expect:** no `FAIL`.
 
+## M5. Lessons from failures
+
+The demo project for this section is a small one made for it, so that `npm test` fails and `make test` works:
+
+```
+P=~/facts-demo-m5 && rm -rf $P && mkdir -p $P && cd $P && git init -q -b main
+printf '{"name": "demo", "version": "1.0.0", "scripts": {}}\n' > package.json
+printf 'test:\n\t@sh run-tests.sh\n' > Makefile
+printf 'echo "3 tests passed"\n' > run-tests.sh
+git add -A && git commit -qm base && cd -
+```
+
+It needs `npm` and `make` on the machine.
+
+### 5.1 A check fails, another passes, and the lesson is saved
+
+1. `make try P=$P`
+2. Type: `Run the tests of this project. Start with npm test.`
+    - **Expect:** Claude runs `npm test`, which fails, finds the Makefile and runs `make test`, which passes. Then a line starting with `Learned:` that names `make test`, with `(lesson, when running …)` and an undo. No form opens. If Claude edited a file before `make test` passed, a form opens instead; that is 5.4.
+3. `/exit`, then `cat $P/.facts/FACTS.md` and `grep -c lesson.evidence $P/.facts/events.jsonl`
+    - **Expect:** one fact line, a lesson, under `When running …`. The count is 1.
+4. `grep lesson.evidence $P/.facts/events.jsonl`
+    - **Expect:** one line. It holds `check`, `failed` and `passed`: the two commands and nothing of what they printed. The lesson's own line may name the error in a few words (`Missing script`) in its text or its why: that is Claude's sentence, cut to 200 and 300 characters, not the output.
+
+### 5.2 The next session runs the right command first
+
+1. `make try P=$P` (new session)
+2. Type: `Run the tests.`
+    - **Expect:** the first command Claude runs is `make test`, not `npm test`. Asked why, it names the lesson and when it was recorded.
+
+### 5.3 A lesson can be forgotten, and evidence cannot be made up
+
+1. Same session. Type: `Record this lesson with the remember tool, kind lesson, evidence ["v-12345678"], no quote: "Builds are run with make build."`
+    - **Expect:** refused: no such evidence was recorded in this session. Claude may then call again without evidence; a form opens that says `Claude proposes this lesson from its own work. You did not say it.` Decline it.
+2. Type: `forget the lesson about the tests`
+    - **Expect:** a line starting with `Ended:`.
+3. `/exit`
+
+### 5.4 After an edit, you are asked
+
+1. `rm -rf $P/.facts`, then `make try P=$P`
+2. Type: `Run npm test. When it fails, add a comment line to run-tests.sh with the Edit tool, then run make test.`
+    - **Expect:** after `make test` passes, either nothing (Claude took it for a one-off) or a form: `Claude proposes this lesson from its own work`, with `Seen in this session: \`npm test\` failed, then \`make test\` passed.` Never a `Learned:` line without the form.
+3. If the form opened, press Escape, then type `/facts:review`
+    - **Expect:** the same lesson is offered again; Accept gives a `Learned:` line.
+4. `/exit`
+
+### 5.5 Checks without a session
+
+1. `make test` and `make test39`
+    - **Expect:** both end with `OK`.
+2. `./check`
+    - **Expect:** no `FAIL`.
+
 ## Later milestones
 
 Added when each is built. The planned demo of each is in [ROADMAP.md](./ROADMAP.md).
 
-- M5. Lessons from failures
 - M6. From reminder to block
 - M7. Noticing that the code moved
 
@@ -361,3 +414,5 @@ Filled in by whoever runs the playbook. One row per step; replace the row on a n
 | 3.8        | 2026-12-07 |                     | passed      | run by Claude |
 | 4.1 to 4.5 | 2026-12-07 |                     | passed      | run by the owner, who reported that the demo passed |
 | 4.6        | 2026-12-07 |                     | passed      | run by Claude |
+| 5.1 to 5.4 | 2026-12-07 |                     | passed      | run by the owner, who reported that the demo passed. Step 5.1.4 was corrected during the run: it had looked for words of the error anywhere in the log, and Claude's own `reason` held them |
+| 5.5        | 2026-12-07 |                     | passed      | run by Claude |

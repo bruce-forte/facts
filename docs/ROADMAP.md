@@ -4,7 +4,7 @@ Design decisions and their reasons: [research/ideas-vs-requirements.md](./resear
 
 ## MVP
 
-Plan written 2026-12-06. Built so far: M0, M1, M2, M3 and M4. Scope: the six acceptance rows and the no-secrets rule from [INSTRUCTIONS.md](./INSTRUCTIONS.md), one fact type handled by `RulesStrategy`. Platforms: Linux and macOS, interactive sessions, Python 3.9 or newer.
+Plan written 2026-12-06. Built so far: M0 to M5. Scope: the six acceptance rows and the no-secrets rule from [INSTRUCTIONS.md](./INSTRUCTIONS.md), one fact type handled by `RulesStrategy`. Platforms: Linux and macOS, interactive sessions, Python 3.9 or newer.
 
 ### How the work is cut
 
@@ -40,6 +40,7 @@ solution/
     gate.py                      quote check, tier, duplicates
     secrets.py                   refuse-on-write check
     lifetime.py                  the temporary-word list, lifetime checks, the sweep at session start
+    lessons.py                   which check failed and what later passed; the nudge; evidence
     anchors.py                   path, symbol, rename follow
     recall.py                    matching, ranking, budget, once per session
     render.py                    FACTS.md and injected text
@@ -113,10 +114,10 @@ In the user's project, and nowhere else:
 - `FACTS.md` shows only current facts, one line each, grouped by scope; history stays in the log.
 - Demo: after "we use pnpm", say "we moved to bun". One rule remains, the old one is in the history with what replaced it, and `FACTS.md` has no duplicate or contradiction.
 
-**M5. Lessons from failures.** Row: "Learn from what went wrong".
+**M5. Lessons from failures.** Built 2026-12-07; the owner ran the demo the same day and it passed. Row: "Learn from what went wrong".
 
 - PostToolUseFailure and PostToolUse record, per session, which check failed and what later passed: by command name, inside a bounded window, ignoring permission denials and look-only commands.
-- After a fail-then-pass, the hook nudges Claude to record a lesson citing the evidence. With evidence the lesson is active at once; without it, the form.
+- After a fail-then-pass, the hook nudges Claude to record a lesson citing the evidence. With strong evidence (it passed with no file edited in between) the lesson is active at once; with weak evidence (after edits) or none, the form. Owner's decision, 2026-12-07.
 - Lessons are recalled on a matching command before it is run again.
 - Demo: in a project where `npm test` fails and `make test` works, let Claude find that out. In the next session it runs `make test` first.
 

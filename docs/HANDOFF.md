@@ -1,16 +1,16 @@
 # Handoff
 
-Updated 2026-12-07, at the end of the M4 session. M4 is finished and committed. Each milestone is built in a fresh session; the session that finishes a milestone rewrites the "State" and "Notes from the last session" sections of this file.
+Updated 2026-12-07, at the end of the M5 session. M5 is finished and committed. Each milestone is built in a fresh session; the session that finishes a milestone rewrites the "State" and "Notes from the last session" sections of this file.
 
 ## State
 
-- **Next: milestone M5** in [ROADMAP.md](./ROADMAP.md).
-- Built: M0 to M4. M4 added to `solution/`: `gate.alike` and the `supersedes` handling in `gate.admit`, the fold rule for a replacement that ends in `store.py`, the look-alike answer, the `Replaced:` notice, the undo line of `forget` and `list` with `history` in `server.py`, `render.history_line` and `render.back`, the second look of the sweep in `lifetime.py`, and `supersedes` in the pending fields. New tests: `tests/test_replace.py`. 217 tests pass on Python 3.14 and 3.9.
-- M4 was tried by Claude with `claude -p` (Haiku) in a scratch git project, with the flags of `try-plugin`: "we use pnpm, never npm", then "we moved to bun" in a new run replaced the rule (one line in `FACTS.md`, `supersedes` in the log); "what did we use before?" was answered with pnpm; "forget the bun rule" brought the pnpm rule back; "use yarn for now to install packages" replaced the rule for the session and the next run started with `… has ended … holds again`.
-- The M4 demo passed: the owner ran the playbook section on 2026-12-07 and reported that it passed, with no notes.
-- Not in the playbook, so seen by nobody in a live session: the form with `Replaces:` in it, a replacement from the pending list, and from M3 "said again", `until-date`, `until-path-gone`, `until-text-gone`, `until-branch-deleted`. All have tests.
+- **Next: milestone M6** in [ROADMAP.md](./ROADMAP.md).
+- Built: M0 to M5. M5 added to `solution/`: `facts/lessons.py` (what a check is, the session's record, fail-then-pass, the nudge), the PostToolUse and PostToolUseFailure branch in `dispatcher.py`, a `matcher` on both in `hooks/hooks.json`, `evidence` and the no-quote way in for lessons in `gate.admit`, `evidence` in `remember` and the `lesson.evidence` event in `server.py`, the `Learned:` notice in `render.py`, `evidence` in the pending fields. New tests: `tests/test_lessons.py`. 245 tests pass on Python 3.14 and 3.9.
+- M5 was tried by Claude with `claude -p` (Haiku) in a scratch git project where `npm test` fails and `make test` works, with the flags of `try-plugin`: "Run the tests of this project. Start with npm test." gave a `Learned:` lesson (one `lesson.evidence` and one `fact.added` in the log, source `evidence`); in a new run "Run the tests." started with `make test` and Claude named the lesson as the reason.
+- The M5 demo passed: the owner ran the playbook section on 2026-12-07 and reported that it passed. During the run step 5.1.4 failed: it grepped the log for `Missing script` and found it in the `reason` Claude had written for the lesson. The owner decided to leave the plugin as it is (a few words of the error in Claude's own sentence are allowed; output is never stored), and the step now looks at the `lesson.evidence` line.
+- The owner did not say which outcome of 5.3 and 5.4 appeared, so whether the form for a lesson was seen in a live session is not known.
 - `./check`: no FAIL.
-- M4 is committed on `main`, not pushed. Before any later commit run `trail check`.
+- M5 is committed on `main`, not pushed. Before any later commit run `trail check`.
 - [REVIEW_NOTES.md](./REVIEW_NOTES.md) still holds the owner's two M1 notes with empty resolutions. Do not act on them unasked.
 - A helper agent wrote `.worklog/2026-12-07T082809Z-userconfig-docs-facts.md` although only the main conversation keeps the log. It was left in place, because entries are never deleted.
 
@@ -19,7 +19,7 @@ Updated 2026-12-07, at the end of the M4 session. M4 is finished and committed. 
 1. [INSTRUCTIONS.md](./INSTRUCTIONS.md): the challenge and its acceptance rows.
 2. [DESIGN.md](./DESIGN.md): the design as it stands. Build from this.
 3. [ROADMAP.md](./ROADMAP.md): your milestone, its demo, and the rules that hold in every milestone.
-4. `solution/facts/dispatcher.py` (where the hook events arrive), `gate.py`, `server.py` and `store.py`. M5 needs two new hook events and the `evidence` field of `remember`. `store.py` is the only writer.
+4. `solution/facts/dispatcher.py` (where the hook events arrive), `gate.py`, `server.py` and `store.py`. M6 needs `forbid` matchers, `fact.violated` and a deny from PreToolUse. `store.py` is the only writer.
 5. [`prototypes/probe/`](../prototypes/probe/): working hook wiring, hook outputs and a standard-library MCP server with an elicitation form. Copy the mechanics, not the logging.
 
 Read the research files in `docs/research/` only when you need the reason behind a decision or a platform detail. `ideas-vs-requirements.md` is the index; `prototype-results.md` lists what was verified and what was not.
@@ -55,6 +55,8 @@ Read the research files in `docs/research/` only when you need the reason behind
 - A session folder under `local/session/` is gone after each `claude -p` run, so a follow-up run with `-c` cannot verify a quote from the run before.
 - Do not cut text out of a file with `s.index('    if event == "SessionStart":')`: the same line stands in `_plain_warning` at the top of `dispatcher.py`. It cost one restore.
 - **The server's `instructions` string must stay under 2000 characters** (a test holds it there; it stands at 1989). To say more to Claude, use a tool or parameter description, the hint of a refusal, or the nudge text of the hook.
+- **Claude hides exit codes.** In the first M5 live run Haiku ran `npm test 2>&1 | tail -n 100` and `make test 2>&1; echo "exit: $?"`: both exit 0, PostToolUseFailure never fired and nothing was recorded. `lessons.py` therefore reads the output of such a line for marks of failure and of passing (`_FAILED`, `_PASSED`), without keeping it. Anything in M6 that depends on a command having failed meets the same thing.
+- `claude -p --output-format stream-json --verbose` shows every tool call and result of a trial; that is how the hidden exit codes were found.
 - Haiku rewords the notice line and picks weaker matchers than the main models. Good for finding holes (the named-folder check came from it), not for judging wording.
 
 ## Not verified yet
@@ -76,57 +78,57 @@ Read the research files in `docs/research/` only when you need the reason behind
 
 ## Notes from the last session
 
-The M4 session (2026-12-07) put four questions to the owner, one at a time, and the owner took the recommended answer each time. They are in `DESIGN.md` ("Replacing a fact"), marked "owner":
+The M5 session (2026-12-07) put one question to the owner, who took the recommended answer. It is in `DESIGN.md` ("Lessons from failures"):
 
-- **A replacement with a verified quote is saved at once**, with no form and no directive word ("we moved to bun").
-- **A look-alike holds the save.** Nothing is stored until Claude calls again with `supersedes`: the id, or `none`.
-- **A replacement that ends by itself brings the old fact back** ("use bun for now" over "we use pnpm").
-- **`forget` on a replacement brings the old fact back**, and the answer says so.
+- **Strong and weak evidence.** A check that passed with no file edited in between (another command, or a setup command first) is strong: the lesson is saved at once. A pass after edits is most often an ordinary bug fix: one soft nudge, and a lesson citing it opens the form.
 
 Choices made while building, not asked; the owner saw them in the summary and ran the demo, but has not confirmed them one by one:
 
-- **What looks alike**: the same command or a shared keyword, whatever the words; overlapping paths or an always-on fact with one shared content word; otherwise two shared content words. Words are compared more loosely than in recall (a common start of five letters). Up to three are shown, closest first.
-- **The look-alike answer is an error result** (`isError`), like a refusal, so Claude acts on it. It counts as a `remember` call for the Stop reminder.
-- **A replacement with no matchers and no `always` takes them from the old fact.**
-- **`list` got `history: true`**: the facts that no longer hold, the last 30, each with what became of it. A current fact that replaced another carries `replaced f-…` in `FACTS.md`, in `list` and when recalled.
-- **Wording of a change nudges** ("we moved to", "we switched to", "we now use", "we no longer", "we dropped", "we stopped", …), and the nudge says to pass `supersedes`.
-- **The form shows `Replaces: "old"`** when a replacement opens it for another reason. Escape keeps the remark with its `supersedes`; if the old fact ended before the person accepts, it is saved as a fact of its own.
-- **The sweep looks again** (up to five rounds) at facts that came back because their replacement ended; one that is itself over is ended in the same start.
-- **Replacing an always-on fact** does not count the old one against the limit of ten.
-
-Found in the live runs and fixed:
-
-- Haiku passed the bun fact as `always: true` with other words than the pnpm rule; the first look-alike check missed it and the remark went to the pending list. Hence "always-on overlaps every scope" and the looser stems.
-- For "use yarn for now" Haiku answered `none`, to keep the lasting rule safe, and both lines stood in `FACTS.md` for the session. The look-alike answer and the description of `supersedes` now say that the old fact comes back when a temporary one ends; after that Haiku passed the id.
+- **What a check is**: a task word among the first words of a command, or a program with subcommands; `npm test` and `make test` are the same check, `test`. The word lists are in `lessons.py` (`TASKS`, `TOOLS`, `LOOK_ONLY`). `git` and `gh` are never checks.
+- **Evidence stays in the session folder** until a lesson cites it; only then is `lesson.evidence` written to the log, once. Claude cites a session id (`v-…`), the fact carries the event id (`e-…`).
+- **The plugin adds the lesson's matchers**: both commands, and the task as a keyword, so the lesson comes up at the prompt ("run the tests") and not only with the result of the wrong command.
+- **The sentence must name the program that passed**, the one mechanical tie between Claude's words and what was seen.
+- **A lesson with no quote and no evidence opens the form** (source `inferred`), as design decision 13 says. It counts towards the three forms per session.
+- **Window**: 20 watched calls (Bash and edits). Nudges: one per pair of commands, three per session, none when a current lesson covers the passing command.
+- **A hidden exit code is read from the output**; a pass with no mark of passing is never strong.
+- **The `reason` of a lesson may name the error in a few words** (owner, 2026-12-07, after step 5.1.4). The plugin keeps no output, so it has nothing to compare the reason against; the limits are 300 characters and the secret check.
+- **The notice says `Learned:`** for a lesson that came without the person's words.
+- **PostToolUse runs for Bash and the edit tools only**, PostToolUseFailure for Bash only, to keep Python from starting after every other tool.
+- The server's `instructions` string was not changed (it stands at 1989 of 2000). What Claude needs to know about lessons is in the nudge and in the descriptions of `remember`, `quote` and `evidence`.
 
 Open points for the owner:
 
 - The two notes in [REVIEW_NOTES.md](./REVIEW_NOTES.md).
-- Two sessions at once in one checkout: the second one's start ends the first one's session facts, and with M4 that also brings back what they replaced.
-- A look-alike costs one more tool call each time a new fact shares a command or a keyword with an old one. Whether that is felt as slow was not judged by a person.
-- Nothing stops Claude from answering `none` to a real contradiction. The plugin cannot tell a contradiction from a neighbour without a model.
-- A replaced fact cannot be brought back except by forgetting its replacement; `forget` works on current facts only.
-- A squash merge is never seen (M3). "today", "tomorrow", "this week" give `session` unless Claude passes `until-date`.
-- `forget` still writes `fact.retired` with source `inferred`.
+- The marks of failure and passing are a short list in English. A test runner that prints neither, behind a pipe, gives weak evidence or none.
+- An edit made with a shell command (`sed -i`) is not seen as an edit, so a pass after it can count as strong.
+- A lesson is in Claude's words. With strong evidence nobody confirms the wording; the checks are that the evidence is real, the sentence names the passing program, and the secret check.
+- Later successes of a lesson are not counted (the Trail study suggested saying "worked on two dates" at recall).
+- Failures inside a subagent are not watched.
+- Kept from M4: two sessions at once in one checkout; a look-alike costs one more call; `none` to a real contradiction; a replaced fact comes back only by forgetting its replacement; squash merges; `forget` writes source `inferred`.
 - Context from PreToolUse arrives with the tool result; M6 is what stops a wrong call.
 
-Not verified in M4:
+Not verified in M5:
 
+- The form for a lesson, in a live session: its text, and the raw answer (not reported from the owner's run).
+- The shape of `tool_response` for Bash. The hook takes every string in it, whatever the keys; the live run showed that this finds the output.
+- Whether the nudge is felt as noise in a long red-green session (at most three, one per pair).
 - Which model the owner's demo ran on was not reported; Claude's own trials used Haiku only.
-- The raw answers of the form in a replacement: the playbook has no step that opens it.
-- Whether the look-alike round trip shows in the transcript as an error that worries the person.
 
-For M5:
+For M6:
 
-- `lesson.evidence` is in the schema; nothing writes it yet. `remember` does not take `evidence` yet, and `kind: lesson` goes through the same gate as a rule (a quote is required). M5 needs a second way in: evidence in place of a quote, source `evidence`.
-- `hooks/hooks.json` already sends PostToolUse and PostToolUseFailure to the launcher; `dispatcher.handle` has no branch for them yet, so they do nothing. PostToolUseFailure carries `error` with the exit code and stderr (verified); do not store stderr wholesale.
-- Lessons are recalled like rules: a `commands` matcher brings one up before the command runs, but the context arrives with the tool result, so "runs `make test` first" depends on recall at the prompt or at an earlier call.
-- A lesson that replaces an older lesson can use `supersedes` as it is.
+- `forbid` is in the event schema and not in `gate.MATCHER_KINDS` or the `remember` schema yet. `fact.violated`, `fact.promoted` and `fact.allowed_once` are in the schema and in the fold (`violations`, `promoted`); nothing writes them.
+- `RulesStrategy.enforce` exists and returns None; the dispatcher does not call it yet.
+- A lesson has `commands` matchers for the command that fails (`npm test`) and for the one that works (`make test`), so a plain "second hit on a `commands` matcher" would block the right command too. Whether a lesson may ever block, and on which of its commands, is a question for the owner before building; the roadmap speaks of rules.
+- Design questions M6 raises, to put one at a time: what counts as a hit for a rule whose `commands` matcher is the tool it forbids (`npm`) against one whose matcher only says where it applies; whether the count of violations is per checkout or shared through the log (`fact.violated` is in the committed log today); the exact allow phrase and how long a pass lasts; who may mark a rule hard from the start.
+- The deny message needs "the usual alternative". No field holds it; the fact's text and reason are what there is.
+- Violations are seen at PreToolUse, where the exit code does not matter, so the hidden exit codes of M5 do not get in the way.
+- A command behind `cd x &&` or `VAR=1` is found by `recall.command_matches`; reuse it for violations.
 
 Kept from earlier sessions, still true:
 
+- The M4 choices (what looks alike, the look-alike answer as an error result, `list` with `history`, the form's `Replaces:` line, the sweep's second look) are in `DESIGN.md` under "Replacing a fact".
 - `Store.append(type, fact=..., session=..., source=..., **fields)` is the only way to add an event; `Store.write_local`, `Store.delete_local` and `Store.session_file` are for everything under `local/`. Both writers raise `secrets.SecretRefused` (reasons, never the value) and `append` raises `InvalidEvent`.
-- `gate.admit` returns a `Decision`; `context["facts"]` is the current facts and `context["ended"]` the session-only facts that ended. `render.notice`, `render.fact_line`, `render.ended` and `render.history_line` make every line a person sees.
+- `gate.admit` returns a `Decision`; `context["facts"]` is the current facts, `context["ended"]` the session-only facts that ended and `context["evidence"]` the session's evidence. `render.notice`, `render.fact_line`, `render.ended` and `render.history_line` make every line a person sees.
 - The M3 choices (temporary words, the split word list, when a branch counts as merged, the question at session start, "said again", the Holds field) are in `DESIGN.md` under "Lifetime".
 - Whether the default of the Holds field is sent back untouched, and whether `resume` keeps the session id, were never looked at; the code depends on neither.
 - Runtime is Python; marketplace owner name is Bruce Forte; `source` has the fourth value `system`.

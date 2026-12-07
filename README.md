@@ -6,7 +6,7 @@ It is an entry for the "Never say it twice" challenge. The brief is in [docs/INS
 
 ## Status
 
-Work in progress. Built so far (milestones M0 to M4):
+Work in progress. Built so far (milestones M0 to M5):
 
 - **Remembering.** When you state a lasting rule or decision in your own words ("we use pnpm, never npm"), Claude saves it through the plugin's `remember` tool and shows a one-line notice with an undo. The plugin checks the quote against what you typed in the session: words you did not type, pasted text and anything a subagent says are refused.
 - **Bringing back.** In a later session the fact returns by itself, with who said it, when and why: always-on facts at session start, the others when your request, a file or a command matches. A rule about `api/` comes up when work touches `api/` and nowhere else. Each fact is shown once per session, at most two per event.
@@ -18,7 +18,9 @@ Work in progress. Built so far (milestones M0 to M4):
 
 - **Replacing, not contradicting.** After "we use pnpm", say "we moved to bun": the new fact takes the place of the old one, and the notice names both. Before anything is saved the plugin compares it with the facts that hold; if one looks alike, Claude has to say whether the new fact replaces it or stands beside it. `.facts/FACTS.md` lists only what holds now, one line each. The old fact stays in the log, and "what did we use before?" shows it with what replaced it. "Forget the bun rule" is the undo: the pnpm rule holds again. A replacement "for now" gives the old rule back when it ends.
 
-Not built yet: lessons from failures, blocking, and noticing that code moved.
+- **Lessons from failures.** The plugin watches which check fails and what then passes: `npm test` fails, `make test` works. Claude is then nudged to record a lesson, and the next session runs `make test` first. When the check passed with no file edited in between, the lesson is saved at once with a `Learned:` notice and an undo; after edits, which is most often an ordinary bug fix, you are asked in the form. Only the two commands are kept, never their output. A lesson is in Claude's words, not yours: the log marks it as `evidence` and points at what was seen.
+
+Not built yet: blocking, and noticing that code moved.
 
 ## Install
 
@@ -56,7 +58,7 @@ Only inside `.facts/` at the top of your project. It never touches `CLAUDE.md`, 
 | `.facts/FACTS.md` | the current facts, one line each, for people. Generated from the log; do not edit. | commit it |
 | `.facts/.gitattributes` | makes the two files above merge by union, so two branches that both add facts do not conflict | commit it |
 | `.facts/.gitignore` | ignores `local/` | commit it |
-| `.facts/local/` | this checkout only: `errors.log`; `pending.jsonl`, the remarks that wait for your yes or no; `asked.json`, the day each open question was last put to you; `declined.jsonl`, hashes of the remarks you said no to (not their text); and per-session data in `session/<id>/` (what you typed in the session, which facts were already shown, how many forms were opened), deleted at session end and at the next start | ignored |
+| `.facts/local/` | this checkout only: `errors.log`; `pending.jsonl`, the remarks that wait for your yes or no; `asked.json`, the day each open question was last put to you; `declined.jsonl`, hashes of the remarks you said no to (not their text); and per-session data in `session/<id>/` (what you typed in the session, which facts were already shown, how many forms were opened, which checks failed and passed: the commands, not their output), deleted at session end and at the next start | ignored |
 
 What you type is kept for the length of the session only, so that a quote can be checked against it. Until the first fact is saved, git does not see `.facts/` at all (its `.gitignore` then ignores everything in it), and a session in which nothing was saved and nothing waits removes the folder again when it ends.
 

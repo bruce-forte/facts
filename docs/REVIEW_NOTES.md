@@ -19,3 +19,20 @@ Until a certain threshold paste will show up in Claude Code as-is (as if I typed
 ### Remember Until
 
 When I type "We never merge until the checks are green." (Playbook 3.7.2) there are options for how long it should be remembered and I think "for good" is a bit ambiguous. Maybe "forever" or something similar would be better.
+
+## M5 Lessons from failures
+
+### Lesson is saved
+
+The lesson gets saved but the last check in 5.1.4:
+
+```
+4. `grep -c "Missing script" $P/.facts/events.jsonl`
+    - **Expect:** 0. The output of the failed command is nowhere in `.facts/`.
+```
+
+fails, grep returns `1`
+
+## Misc
+
+- I've noticed that there is no subcommand (eg: `/facts:list`) to list all the facts, or something similar. I can instruct the agent to list them, but it would be nice to have an "official" way to do this.
