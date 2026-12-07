@@ -6,7 +6,7 @@ It is an entry for the "Never say it twice" challenge. The brief is in [docs/INS
 
 ## Status
 
-Work in progress. Built so far (milestones M0 to M2):
+Work in progress. Built so far (milestones M0 to M3):
 
 - **Remembering.** When you state a lasting rule or decision in your own words ("we use pnpm, never npm"), Claude saves it through the plugin's `remember` tool and shows a one-line notice with an undo. The plugin checks the quote against what you typed in the session: words you did not type, pasted text and anything a subagent says are refused.
 - **Bringing back.** In a later session the fact returns by itself, with who said it, when and why: always-on facts at session start, the others when your request, a file or a command matches. A rule about `api/` comes up when work touches `api/` and nowhere else. Each fact is shown once per session, at most two per event.
@@ -14,7 +14,9 @@ Work in progress. Built so far (milestones M0 to M2):
 
 - **Keeping non-facts out.** A clear rule ("always", "never", "we use", …) is saved at once. A remark that may not be meant to last ("I think it would be nicer if …") opens a small form with your words, an editable text and an optional why: accept saves it, decline drops it for good, Escape keeps it for later. `/facts:review` goes through what waits. At most three such forms open per session. What waits or was declined stays on your machine, in `.facts/local/`.
 
-Not built yet: rules that end by themselves (a remark with "for now" or "until" is not saved yet), replacing a fact, lessons from failures, blocking, and noticing that code moved.
+- **Rules that end.** "Use port 3001 for now" holds for the session and is gone in the next one. "Leave `pricing/` alone until the `redesign` branch is merged" holds until local git shows the merge. A fact can also end after a date, when a branch is deleted, or when a path or a text is gone. Each session start ends what is over and says so in one line. A condition the plugin cannot check ("until the vendor answers") becomes a question at session start, once a day. A squash merge is not seen by local git: end such a rule with "forget …".
+
+Not built yet: replacing a fact, lessons from failures, blocking, and noticing that code moved.
 
 ## Install
 
@@ -52,7 +54,7 @@ Only inside `.facts/` at the top of your project. It never touches `CLAUDE.md`, 
 | `.facts/FACTS.md` | the current facts, one line each, for people. Generated from the log; do not edit. | commit it |
 | `.facts/.gitattributes` | makes the two files above merge by union, so two branches that both add facts do not conflict | commit it |
 | `.facts/.gitignore` | ignores `local/` | commit it |
-| `.facts/local/` | this checkout only: `errors.log`; `pending.jsonl`, the remarks that wait for your yes or no; `declined.jsonl`, hashes of the remarks you said no to (not their text); and per-session data in `session/<id>/` (what you typed in the session, which facts were already shown, how many forms were opened), deleted at session end and at the next start | ignored |
+| `.facts/local/` | this checkout only: `errors.log`; `pending.jsonl`, the remarks that wait for your yes or no; `asked.json`, the day each open question was last put to you; `declined.jsonl`, hashes of the remarks you said no to (not their text); and per-session data in `session/<id>/` (what you typed in the session, which facts were already shown, how many forms were opened), deleted at session end and at the next start | ignored |
 
 What you type is kept for the length of the session only, so that a quote can be checked against it. Until the first fact is saved, git does not see `.facts/` at all (its `.gitignore` then ignores everything in it), and a session in which nothing was saved and nothing waits removes the folder again when it ends.
 

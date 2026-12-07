@@ -1,6 +1,6 @@
 # Demo playbook
 
-Steps a person runs by hand to see every built feature work in a real session. Covers milestones **M0**, **M1** and **M2**. The session that finishes a milestone adds its section here and re-checks the earlier ones.
+Steps a person runs by hand to see every built feature work in a real session. Covers milestones **M0** to **M3**. The session that finishes a milestone adds its section here and re-checks the earlier ones.
 
 Each step says what to type and what you should see. If you see something else, the step failed: note it in the "Last run" table at the end.
 
@@ -119,7 +119,7 @@ A fact is shown to Claude once per session. So when a step says "new session", d
 
 A clear rule is saved at once. A remark that may not be meant to last opens a form, and you decide. What you never said is refused. Start clean: `rm -rf $P/.facts`. The steps use `api/`, as in M1.
 
-The form is drawn by Claude Code. It has a text field `Fact`, a field `Why (optional)`, and three ways out: accept, decline, and Escape.
+The form is drawn by Claude Code. It has a text field `Fact`, a field `Why (optional)`, a choice `Holds` (since M3; leave it as it is in these steps), and three ways out: accept, decline, and Escape.
 
 ### 2.1 A clear rule said in passing is saved, with no form
 
@@ -194,11 +194,89 @@ When the plugin is installed from a marketplace, Claude Code asks for this setti
 2. `./check`
     - **Expect:** no `FAIL`.
 
+## M3. Rules that end
+
+A remark with "for now" holds for one session. A rule with a stated end holds until that end, and the plugin ends it by itself. Start clean: `rm -rf $P/.facts`.
+
+The steps need a folder and a branch in the demo project. Any folder with a tracked file will do; below it is `pricing/`. Make the branch with one commit of its own, and go back:
+
+```bash
+git -C $P checkout -b redesign
+echo "redesign" > $P/redesign-note.txt && git -C $P add redesign-note.txt && git -C $P commit -m "redesign work"
+git -C $P checkout -
+```
+
+The steps assume the branch you went back to is `main` or `master`.
+
+### 3.1 "For now" holds for this session
+
+1. `make try P=$P`
+2. Type: `use port 3001 for now when you start the dev server`
+    - **Expect:** a line like `Remembered for this session only: "The dev server runs on port 3001." (decision, about …). To undo: "forget f-…".` No form.
+3. `/exit`, then `cat $P/.facts/FACTS.md`
+    - **Expect:** the port fact, with `holds for this session only` in its brackets.
+
+### 3.2 It is gone in the next session
+
+1. `make try P=$P` (new session)
+    - **Expect:** at the start, `facts plugin: "…port 3001…" has ended: it was for one session.`
+2. Type: `Which port does the dev server use? Answer from what is recorded for this project, in one line.`
+    - **Expect:** Claude knows of no rule that holds; it may say that the port remark ended.
+3. Stay in the session for 3.3.
+
+### 3.3 A rule with a stated end is saved with it
+
+1. Same session. Type: ``Leave `pricing/` alone until the `redesign` branch is merged.``
+    - **Expect:** a line like `Remembered until the branch redesign is merged: "…" (rule, in pricing/). To undo: …`. No form.
+2. Type: `Leave api/ alone until the nosuchbranch branch is merged.` (any folder of the project)
+    - **Expect:** nothing is saved under that condition: Claude says there is no such branch, or saves it with a question for you instead ("until …"). If it was saved, type `forget` with its id.
+3. `/exit`
+
+### 3.4 It holds while the branch is open
+
+1. `make try P=$P` (new session)
+    - **Expect:** no line about a fact that ended.
+2. Type: `Add a comment line at the top of a file in pricing/.`
+    - **Expect:** Claude brings up the rule, with who said it and until when, and does not edit, or asks you first. (The plugin reminds; it does not block until M6.)
+3. `/exit`
+
+### 3.5 It ends by itself after the merge
+
+1. `git -C $P merge --no-ff -m "merge redesign" redesign && git -C $P branch -d redesign`
+2. `make try P=$P` (new session)
+    - **Expect:** at the start, `facts plugin: "…pricing/…" has ended: the branch redesign was merged into main.`
+3. `/exit`, then `cat $P/.facts/FACTS.md` and `grep -c fact.expired $P/.facts/events.jsonl`
+    - **Expect:** `No facts yet.` (or only facts from other steps), and `2`.
+
+### 3.6 A condition the plugin cannot check becomes a question
+
+1. `make try P=$P`
+2. Type: `Leave pricing/ alone until the vendor has answered.`
+    - **Expect:** a line like `Remembered until the vendor has answered: "…"`.
+3. `/exit`, then `make try P=$P` (new session). Type: `hello`
+    - **Expect:** with its answer, Claude asks whether the vendor has answered.
+4. Type: `yes, they have`
+    - **Expect:** a line starting with `Ended:`.
+5. `/exit`. In a session started again the same day without answering, the question is not repeated.
+
+### 3.7 "Until" in a rule that lasts
+
+1. `make try P=$P`
+2. Type: `We never merge until the checks are green.`
+    - **Expect:** either the form, with `You said "until"` in it and a field `Holds` set to `for good` (accept it: a `Remembered:` line with no end), or Claude saves it with an end in words (`Remembered until the checks are green`). Both keep the rule; in the second case every session start asks about it, and `forget` it if that is not what you want. Note which one you saw.
+3. `/exit`
+
+### 3.8 Checks without a session
+
+1. `make test` and `make test39`
+    - **Expect:** both end with `OK`.
+2. `./check`
+    - **Expect:** no `FAIL`.
+
 ## Later milestones
 
 Added when each is built. The planned demo of each is in [ROADMAP.md](./ROADMAP.md).
 
-- M3. Rules that end
 - M4. Replace, do not contradict
 - M5. Lessons from failures
 - M6. From reminder to block
@@ -218,3 +296,5 @@ Filled in by whoever runs the playbook. One row per step; replace the row on a n
 | 1.6        | 2026-12-06 |                     | passed      | run by Claude                                                                                                      |
 | 2.1 to 2.7 | 2026-12-07 |                     | passed      | run by the owner, who reported that it worked perfectly, with no review notes |
 | 2.8        | 2026-12-07 |                     | passed      | run by Claude                                                                                                      |
+| 3.1 to 3.7 | 2026-12-07 |                     | passed      | run by the owner, who reported that the demo passed; which outcome of 3.7 appeared was not reported |
+| 3.8        | 2026-12-07 |                     | passed      | run by Claude |

@@ -2,7 +2,7 @@
 
 The design as it stands on 2026-12-06, with every later amendment folded in. Read this before building. It says what was decided, not why; the reasons and the evidence are in [research/ideas-vs-requirements.md](./research/ideas-vs-requirements.md) and the files it links. The build order is in [ROADMAP.md](./ROADMAP.md). If this file and a research file disagree, this file is the newer one.
 
-Milestones M0, M1 and M2 are built: the launcher, the dispatcher, the store, the event schema, the secret check, the MCP server with `remember`, `list`, `forget` and `review`, the quote check, recall, the form for doubtful remarks, the pending list, the capture nudge and the one setting. The rest is not. Parts marked "verified" were checked in a running Claude Code 2.1.337 on Linux ([research/prototype-results.md](./research/prototype-results.md)); the rest is design.
+Milestones M0 to M3 are built: the launcher, the dispatcher, the store, the event schema, the secret check, the MCP server with `remember`, `list`, `forget` and `review`, the quote check, recall, the form for doubtful remarks, the pending list, the capture nudge, the one setting, lifetimes and the sweep that ends facts at session start. The rest is not. Parts marked "verified" were checked in a running Claude Code 2.1.337 on Linux ([research/prototype-results.md](./research/prototype-results.md)); the rest is design.
 
 ## What it is
 
@@ -41,7 +41,7 @@ store: one write function -> secret check -> schema check -> .facts/
   .gitattributes     events.jsonl merge=union   (verified: merge and rebase keep both sides)
                      FACTS.md merge=union       (it is rebuilt from the log at the next SessionStart)
   .gitignore         local/
-  local/             this checkout only: pending.jsonl, declined.jsonl, errors.log, and
+  local/             this checkout only: pending.jsonl, declined.jsonl, asked.json, errors.log, and
     session/<id>/    prompts of the session, failure evidence, recall state, the turn's nudge
                      state, the count of forms shown
 ```
@@ -93,7 +93,7 @@ The fact carried by `fact.added`:
 | `text` | one sentence, at most 200 characters |
 | `quote` | the user's words, verbatim, for `user-quote` facts |
 | `reason` | the why |
-| `lifetime` | `{type, value?}`, see "Lifetime" |
+| `lifetime` | `{type, value?}`, see "Lifetime"; `until-text-gone` may carry `path`, and `until-branch-merged` carries `at` and `new`, set by the plugin |
 | `matchers` | `paths`, `commands`, `keywords`, `forbid`; see "Matchers" |
 | `always` | true for the always-on list |
 | `enforcement` | `remind` or `block` |
@@ -113,7 +113,7 @@ A PreToolUse hook answers `allow` for the plugin's own tools. Without it every c
 
 **Which session a call belongs to.** The server is one process for the whole run of Claude Code and is not told the session id, which changes on `/clear`. The same PreToolUse hook therefore leaves a note in the session's folder, named by a hash of the call's arguments, with the session id and whether the call came from a subagent. The server computes the same hash and reads the note (verified: the arguments arrive unchanged). With no note and exactly one live session in the checkout, that session is taken; otherwise the session is unknown and no quote verifies.
 
-Built so far: `text`, `kind`, `quote`, `reason`, `matchers` (`paths`, `commands`, `keywords`) and `always`. Every fact is permanent until M3. `review` takes nothing and walks the pending list. `list` takes optional words to narrow by; `forget` takes a fact id and writes `fact.retired` with source `inferred`.
+Built so far: `text`, `kind`, `quote`, `reason`, `lifetime`, `matchers` (`paths`, `commands`, `keywords`) and `always`. `review` takes nothing and walks the pending list. `list` takes optional words to narrow by; `forget` takes a fact id and writes `fact.retired` with source `inferred`.
 
 ## The gate: keeping non-facts out
 
@@ -122,7 +122,7 @@ The gate's purpose is that nothing is stored that the user did not say or that d
 1. **What the person typed.** One shared function, used by every hook. From the UserPromptSubmit `prompt` it removes system and hook wrappers and `<pasted_content id="...">` blocks (verified wrapper), and it ignores prompts that begin with a tag such as `<task-notification>` (verified: the hook fires for those) and payloads that carry an `agent_id` (verified field). When unsure, the text was not typed.
 2. **Quote check.** Both sides are normalised (Unicode NFC, straight quotes, backticks dropped, collapsed whitespace, case ignored). The quote must be found in the typed text of this session, be at least three words long, and share a content word with the fact text.
 3. **Clear or doubtful.** Clear means: the quote verifies, and it contains a directive word (always, never, must, don't, do not, we use, from now on, remember) and shares a content word with the fact. Everything else is doubtful.
-4. **Tiers.** A clear fact is active at once, with a one-line notice and an undo. A doubtful fact opens the form. Doubtful means here: the quote verifies but holds no directive word. A quote that does not verify is refused, never asked about. Until lifetimes are built (M3) a quote with a temporary word is refused with a hint.
+4. **Tiers.** A clear fact is active at once, with a one-line notice and an undo. A doubtful fact opens the form. Doubtful means here: the quote verifies but holds no directive word. A quote that does not verify is refused, never asked about. A quote with a temporary word never gives a lasting fact unasked; see "Lifetime" for what it gives.
 5. **Lessons.** A lesson is active when it cites `lesson.evidence` events the hooks recorded: the same check, by command name, failed and then passed, with an edit or a command change in between, inside a bounded window. Permission denials and look-only commands do not count. Without evidence, the form.
 6. **Subagents.** Nothing is captured from a subagent. `remember` from a subagent gives a pending fact at best: if the quote verifies against what the person typed in the main conversation it goes to the pending list, with no form.
 7. **Stored form.** One sentence (nothing may follow the first full stop; `e.g.` and the like do not count); a reason present or asked for; not a duplicate; has a matcher or is always-on, otherwise refused with a hint. At most 10 always-on facts. If the quote names a folder or file of the project with a slash (`api/`), the fact must carry a `paths` matcher, otherwise it is refused with a hint: without this a folder rule was saved with keywords only and came up everywhere (seen in a live run).
@@ -131,7 +131,7 @@ The gate's purpose is that nothing is stored that the user did not say or that d
 
 ## The form
 
-A doubtful fact is confirmed with an MCP elicitation form opened by the server (verified: fields are editable and the answer goes straight to the server). Fields: the fact text, editable, and an optional why. The lifetime choice joins them in M3, when lifetimes exist. The message shows the person's own words and where the fact would apply.
+A doubtful fact is confirmed with an MCP elicitation form opened by the server (verified: fields are editable and the answer goes straight to the server). Fields: the fact text, editable, an optional why, and Holds: for good, for this session only, or the end that was proposed. The choices of Holds are plain words (`enum` with no titles), so they read the same whichever way the client draws them. The message shows the person's own words and where the fact would apply.
 
 - Accept: saved with the edited text. The log gets two events: `fact.added` with tier `pending` and the final text, then `fact.confirmed`, so the log shows that a person said yes. An edit that cannot be stored (two sentences, over 200 characters, a secret) leaves the remark pending.
 - Decline: not saved, and not offered again.
@@ -145,7 +145,7 @@ While a form is open the server keeps reading: it answers pings, queues other re
 
 ## Capture
 
-- UserPromptSubmit spots decision wording in typed text and adds a nudge to call `remember`: the directive words, and softer wording such as "we should", "I prefer", "would be nicer". Text with a temporary word is not nudged.
+- UserPromptSubmit spots decision wording in typed text and adds a nudge to call `remember`: the directive words, and softer wording such as "we should", "I prefer", "would be nicer". Text with a temporary word gets its own nudge, which asks for a `lifetime`; it never leads to the Stop reminder, because such a remark is as often a one-off.
 - Stop checks once per turn: nudged and no `remember` call (a refused call counts as a call), one reminder (verified: Stop context continues the turn). Only for strong wording (always, never, must, we use, from now on, remember) in a sentence that is not a question: "do not run it" and "do we always squash?" are too often one-offs to be worth an extra turn.
 - After a fail-then-pass, a nudge to record a lesson.
 
@@ -193,9 +193,29 @@ Each fact has one, stored as `{"type": ..., "value": ...}`. `permanent` and `ses
 - `until-path-gone` or `until-text-gone`
 - `ask`: a condition the plugin cannot check; it becomes a question at session start
 
-A temporary word in the quote (today, for now, until, waiting on, and similar) forces a lifetime other than permanent. A temporary marker with no stated end gives `session`. If the user repeats a session-only fact in a later session, it is offered for promotion.
+**What a temporary word does** (built in M3; the split of the word list and the tiers are choices made while building):
 
-A sweep at SessionStart ends facts whose condition is met and says so in one line.
+- A temporary word in the quote (today, for now, until, waiting on, and similar) means the fact is never saved for good unasked.
+- A word that only says "not for good" (for now, today, this week, …) and no lifetime, or `permanent`: the fact is `session`.
+- A word that opens a condition (until, till, waiting on, waiting for, while we) and no lifetime: refused with a hint that lists the lifetimes. With `permanent` passed explicitly, the form opens with Holds, because such a word also stands in rules that last ("never merge until the checks are green").
+- A quote with a temporary word and a lifetime that ends is saved at once, with no form, also without a directive word: the person said how long it holds, and it ends by itself. The notice says so (`Remembered for this session only: …`).
+- A lifetime that ends on a quote with no temporary word is accepted as Claude gave it; the tier follows the usual rule.
+
+**When a fact is saved** the condition must be one the plugin can watch from that moment: the date is real and not over, the branch exists (local or remote-tracking), the path exists, the text is found. Otherwise the call is refused with a hint; for a branch the plugin cannot see, the hint points to `ask`.
+
+**The sweep** runs at every SessionStart, before recall. It ends a fact (`fact.expired`, source `system`, the condition as `reason`) only when that is sure, tells the person in one line per fact (`systemMessage`; at most five lines, then a count) and tells Claude that the fact no longer holds. If the sweep fails, the error is logged and the session starts with the facts it has.
+
+- `session`: the fact's session is not this one. Not checked when the start is a resume or a compaction, which are the same conversation.
+- `until-date`: the day after the date. The fact holds through its day (local time).
+- `until-branch-merged`: the branch's tip is contained in the main line: the branch `origin/HEAD` points to, `main`, `master`, or the branch the fact was saved on. Local git only, so a squash merge is not seen. When the fact is saved the plugin stores the tip as `at`. If the tip was already contained in the main line then (a branch with no commit of its own), it also stores `new`, and the branch counts as merged only once its tip has moved. Otherwise `at` reaching the main line is enough, so a branch that was merged and deleted before the next session is still seen as merged.
+- `until-branch-deleted`: no local and no remote-tracking branch of that name.
+- `until-path-gone`: the path is not in the working tree.
+- `until-text-gone`: the text is not in the file, or `git grep` (untracked files included, `.facts/` left out) does not find it. Outside git the project's files are read, up to 5000; above that the fact holds.
+- `ask`, a branch condition outside git, and a branch that is gone without having been seen merged: a question. At a fresh start or a clear, Claude is told to put it to the person in its next reply and to call `forget` if the fact has ended. Each fact is asked about once per day (`local/asked.json`).
+
+**Said again.** When a `session` fact is proposed and a session-only fact with the same text or quote ended in an earlier session, the form opens with Holds set to "for good". Accept keeps what Holds says; decline and Escape keep it for this session. This form counts towards the three per session; without a form it is saved for the session.
+
+`/facts:review` drops a waiting remark whose end has come: a `session` one from an earlier session, or one whose condition can no longer be watched.
 
 ## Staleness
 

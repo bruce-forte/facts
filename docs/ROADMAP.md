@@ -4,7 +4,7 @@ Design decisions and their reasons: [research/ideas-vs-requirements.md](./resear
 
 ## MVP
 
-Plan written 2026-12-06. Built so far: M0, M1 and M2. Scope: the six acceptance rows and the no-secrets rule from [INSTRUCTIONS.md](./INSTRUCTIONS.md), one fact type handled by `RulesStrategy`. Platforms: Linux and macOS, interactive sessions, Python 3.9 or newer.
+Plan written 2026-12-06. Built so far: M0, M1, M2 and M3. Scope: the six acceptance rows and the no-secrets rule from [INSTRUCTIONS.md](./INSTRUCTIONS.md), one fact type handled by `RulesStrategy`. Platforms: Linux and macOS, interactive sessions, Python 3.9 or newer.
 
 ### How the work is cut
 
@@ -39,7 +39,7 @@ solution/
     typed.py                     what the person typed (no wrappers, no pastes)
     gate.py                      quote check, tier, duplicates
     secrets.py                   refuse-on-write check
-    lifetime.py                  expiry conditions and the temporary-word list
+    lifetime.py                  the temporary-word list, lifetime checks, the sweep at session start
     anchors.py                   path, symbol, rename follow
     recall.py                    matching, ranking, budget, once per session
     render.py                    FACTS.md and injected text
@@ -98,7 +98,7 @@ In the user's project, and nowhere else:
 - Added on the owner's word (2026-12-07): the plugin setting `why` (`save`, `ask`, `form`) for a rule that comes with no reason; default `save`.
 - Demo: state a clear rule in passing without asking to save it; it is saved with a one-line notice. Say something vague; the form appears. Press Escape; the fact shows up in `/facts:review`. Ask Claude to remember something you never said; it is refused.
 
-**M3. Rules that end.** Row: "Know when a rule stops applying", first half.
+**M3. Rules that end.** Built 2026-12-07; the owner ran the demo the same day and it passed. Row: "Know when a rule stops applying", first half.
 
 - `lifetime` on each fact: permanent, session-only, until a date, until a branch is merged or deleted, until a path or a text is gone.
 - The temporary-word list forces a lifetime other than permanent; a marker with no stated end gives a session-only fact.

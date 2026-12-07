@@ -13,3 +13,9 @@ I'm seeing `To undo: "forget f-61c2e2fc"` when a fact is recorded. I think it wo
 Until a certain threshold paste will show up in Claude Code as-is (as if I typed). Only after this threshold reached (in character length) will it show up as pasted code. You know this because it will start displaying something along the lines of "Pasted X lines" instead of the actual text. We also need to rework the `1.4.1` playbook example
 
 #### Resolution
+
+## M3
+
+### Remember Until
+
+When I type "We never merge until the checks are green." (Playbook 3.7.2) there are options for how long it should be remembered and I think "for good" is a bit ambiguous. Maybe "forever" or something similar would be better.

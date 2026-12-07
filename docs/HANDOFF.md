@@ -1,15 +1,16 @@
 # Handoff
 
-Updated 2026-12-07, at the end of the M2 session. M2 is finished and committed. Each milestone is built in a fresh session; the session that finishes a milestone rewrites the "State" and "Notes from the last session" sections of this file.
+Updated 2026-12-07, at the end of the M3 session. M3 is finished and committed. Each milestone is built in a fresh session; the session that finishes a milestone rewrites the "State" and "Notes from the last session" sections of this file.
 
 ## State
 
-- **Next: milestone M3** in [ROADMAP.md](./ROADMAP.md).
-- Built: M0, M1 and M2. M2 added to `solution/`: `pending.py` (pending and declined lists, form count), `settings.py`, `skills/review/SKILL.md`, the `review` tool and the form in `server.py`, the tiers `ask`, `pending` and `amend` in `gate.py`, the nudge and the Stop reminder in `dispatcher.py`, and the `userConfig` option `why` in `plugin.json`. 158 tests pass on Python 3.14 and 3.9.
-- M2 was tried by Claude with `claude -p` (Haiku) in a scratch git project, with the flags of `try-plugin`: a rule said in passing was saved; a vague remark went to the pending list (a form cannot open in such a run and comes back as cancel); a rule that was never typed was refused; with `CLAUDE_PLUGIN_OPTION_WHY=ask` in the environment Claude asked why; two rules in one message were saved as two facts, one with its "because".
-- The M2 demo passed: the owner ran the playbook section by hand on 2026-12-07 and reported that it worked perfectly, with no review notes. That run was the first time a person saw the form, Escape included.
+- **Next: milestone M4** in [ROADMAP.md](./ROADMAP.md).
+- Built: M0 to M3. M3 added to `solution/`: the checks and the sweep in `lifetime.py`, the `lifetime` argument of `remember` and the Holds field of the form in `server.py`, the lifetime rules in `gate.admit`, the sweep and the two new notes in `dispatcher.py`, `git_run` in `store.py`, and `at` and `new` on `until-branch-merged` in the schema. 191 tests pass on Python 3.14 and 3.9.
+- M3 was tried by Claude with `claude -p` (Haiku) in a scratch git project, with the flags of `try-plugin`: "use port 3001 for now …" was saved for the session and ended at the start of the next run; "Leave pricing/ alone until the redesign branch is merged" was saved with the branch condition, held in the next run (Claude declined to edit `pricing/`), and ended by itself in the first run after `git merge` and `git branch -d`.
+- The M3 demo passed: the owner ran the playbook section on 2026-12-07 and reported that it passed, with no notes. The owner did not say which of the two outcomes of step 3.7 appeared.
+- Not in the playbook, so seen by nobody in a live session: "said again", `until-date`, `until-path-gone`, `until-text-gone`, `until-branch-deleted`. All have tests.
 - `./check`: no FAIL.
-- M2 is committed on `main`, not pushed. Before any later commit run `trail check`.
+- M3 is committed on `main`, not pushed. Before any later commit run `trail check`.
 - [REVIEW_NOTES.md](./REVIEW_NOTES.md) still holds the owner's two M1 notes with empty resolutions. Do not act on them unasked.
 - A helper agent wrote `.worklog/2026-12-07T082809Z-userconfig-docs-facts.md` although only the main conversation keeps the log. It was left in place, because entries are never deleted.
 
@@ -18,7 +19,7 @@ Updated 2026-12-07, at the end of the M2 session. M2 is finished and committed. 
 1. [INSTRUCTIONS.md](./INSTRUCTIONS.md): the challenge and its acceptance rows.
 2. [DESIGN.md](./DESIGN.md): the design as it stands. Build from this.
 3. [ROADMAP.md](./ROADMAP.md): your milestone, its demo, and the rules that hold in every milestone.
-4. `solution/facts/gate.py`, `server.py`, `store.py` (the fold) and `lifetime.py`: where M3 plugs in. `store.py` is the only writer.
+4. `solution/facts/gate.py`, `server.py` and `store.py` (the fold): where M4 plugs in. `store.py` is the only writer.
 5. [`prototypes/probe/`](../prototypes/probe/): working hook wiring, hook outputs and a standard-library MCP server with an elicitation form. Copy the mechanics, not the logging.
 
 Read the research files in `docs/research/` only when you need the reason behind a decision or a platform detail. `ideas-vs-requirements.md` is the index; `prototype-results.md` lists what was verified and what was not.
@@ -74,42 +75,46 @@ Read the research files in `docs/research/` only when you need the reason behind
 
 ## Notes from the last session
 
-The M2 session (2026-12-07) asked the owner one question: what should happen when a clear rule comes with no reason. The answer: by default save it without asking, and make the other two behaviours (Claude asks once; the form always opens) a setting chosen when the plugin is installed. That is the `why` option.
+The M3 session (2026-12-07) asked the owner nothing. Choices made while building, written into `DESIGN.md` ("Lifetime"); the owner saw them in the summary and ran the demo, but has not confirmed them one by one:
 
-Choices made while building, written into `DESIGN.md`; the owner has not confirmed them one by one:
-
-- **Accept writes two events**, `fact.added` with tier `pending` and then `fact.confirmed`, so the log shows that a person said yes. A fact saved without a form is one `fact.added` with tier `active`, as before.
-- **`fact.confirmed` may carry `reason`** (schema changed). It is how a reason said later is added to a fact that had none; the fold applies it. It works in every `why` mode.
-- **The form has no lifetime field yet.** A "this session" choice without the M3 sweep would make facts that never end. M3 adds the field.
-- **The form has an optional Why field**, filled with the reason if Claude passed one.
-- **Only one kind of doubt opens the form**: the quote verifies but has no directive word. A quote that does not verify stays refused.
-- **A subagent's `remember` goes to the pending list** when its quote verifies, with no form. In M1 it was refused.
-- **A reason in the quote must be passed**: "because", "so that", "in order to" or "otherwise" in the quote and an empty `reason` is a refusal with a hint.
-- **One sentence** is checked by looking for text after the first full stop, with a short list of abbreviations let through.
-- **Declined remarks are kept as hashes** of the text and of the quote. They block only a doubtful proposal; the same thing said as a clear rule is saved.
-- **Softer wording nudges too** ("we should", "I prefer", "would be nicer"): the first live run showed that without it Haiku does not call `remember` for a vague remark, and then no form opens. The Stop reminder is kept to strong wording.
-- **Forms of the `why: form` setting do not count** towards the three per session.
-- **Any save settles the pending remark with the same text.**
-- **Session start tells the person how many remarks wait** (a `systemMessage`, on startup and clear only).
-- **Review drops** a waiting remark whose path is gone or whose text is known by now, and says so.
+- **A remark with a temporary word and an end is saved with no form**, also without a directive word ("use port 3001 for now"). It ends by itself, so the risk is small, and a form for every "for now" would use up the three forms. The notice names the end.
+- **The word list is split.** "for now", "today" and the like give `session` when Claude passes no lifetime, or passes `permanent`. "until", "till", "waiting on", "waiting for" and "while we" need a stated end: with none the call is refused with a hint; with `permanent` the form opens, because "never merge until the checks are green" is a rule that lasts.
+- **A lifetime on a quote with no temporary word is taken as Claude gave it.** Ending early is the safe side, and the notice shows it.
+- **Session facts are in the shared log**, as the schema had it, with a `fact.expired` after them. They show in `FACTS.md` with "holds for this session only" while they hold.
+- **A session fact ends when a session with another id starts**, except on resume and compaction. It is not ended at SessionEnd, so a resumed session still has it.
+- **Merged means: contained in `origin/HEAD`'s branch, `main`, `master` or the branch the fact was saved on.** The tip at save time is stored (`at`), which is how a merge followed by `git branch -d` is still seen. A branch with no commit of its own at save time is marked `new` and counts only once it has moved.
+- **Nothing ends on a guess.** A git command that fails or times out (3 seconds), a file over 2 MB, more than 5000 files outside git: the fact holds.
+- **The question at session start is asked by Claude**, on a note from the hook, once per fact per day, at startup and clear. The answer "yes" ends the fact through `forget`, so the log shows `fact.retired`, not `fact.expired`.
+- **Temporary wording is nudged**, with its own text, and never leads to the Stop reminder.
+- **Said again**: the form with Holds on "for good"; decline and Escape still save it for the session.
+- **Holds offers three choices at most**: for good, for this session only, and the proposed end. A new date or branch cannot be typed into the form.
+- **The date is local time**, and the fact holds through its day.
 
 Open points for the owner:
 
-- The two notes in [REVIEW_NOTES.md](./REVIEW_NOTES.md). The first (a menu to manage facts) is closer now: `/facts:review` shows that a tool can walk a list with forms, and the same could serve "forget".
-- Two sessions at once in one checkout still wipe each other's typed text (M0 decision, see the M1 notes in git history).
-- Context from PreToolUse arrives with the tool result; M6 is what stops a wrong call.
+- The two notes in [REVIEW_NOTES.md](./REVIEW_NOTES.md).
+- Two sessions at once in one checkout: the second one's start now also ends the first one's session facts (same root as the typed-text problem from M0).
+- A squash merge is never seen. While the branch is still there nothing is asked either; the person has to say "forget". Asking after some days would be the next step, or `gh` (after the MVP).
+- "today", "tomorrow", "this week" give `session` unless Claude passes `until-date`. Whether the plugin should work the date out itself was not decided.
 - `forget` still writes `fact.retired` with source `inferred`.
+- Context from PreToolUse arrives with the tool result; M6 is what stops a wrong call.
 
-For M3:
+Not verified in M3:
 
-- `gate.admit` refuses a quote with a temporary word; M3 turns that into a lifetime. `remember` needs the `lifetime` argument, the form needs its lifetime field (`_ask` and `_settle` in `server.py`), and `gate.nudge_word` should then nudge on temporary wording too (now it stays silent).
-- `fact.confirmed` already carries `lifetime` in the schema and the fold.
-- A session-only fact needs the sweep at SessionStart; `dispatcher.handle` is where it goes, before recall.
-- Pending remarks carry `lifetime` in their stored fields (`pending.FIELDS`).
+- Whether the default of the Holds field is sent back when the person does not touch it. The owner's demo passed with the field in the form; the raw answer was not looked at, and the code takes a missing answer as the proposed value.
+- Whether `resume` keeps the session id. The code does not depend on it.
+- Whether the nudge on "today", "right now" or "this time" makes Claude save one-off requests as session facts. Not tried; watch for it in the demo.
+
+For M4:
+
+- `gate.admit` has the duplicate check (same text); look-alikes and `supersedes` go next to it. `context["facts"]` is the current facts and `context["ended"]` the session-only facts that ended.
+- The fold already handles `supersedes`. An expired replacement leaves the old fact replaced; M4 decides whether that is right, most of all for a session-only replacement ("use bun for now" over "we use pnpm").
+- A session fact with the same text as a current fact is reported as a duplicate today.
+- `render.notice` and `render.fact_line` name the lifetime; `render.ended` is the line for a fact that ended.
 
 Kept from earlier sessions, still true:
 
 - `Store.append(type, fact=..., session=..., source=..., **fields)` is the only way to add an event; `Store.write_local`, `Store.delete_local` and `Store.session_file` are for everything under `local/`. Both writers raise `secrets.SecretRefused` (reasons, never the value) and `append` raises `InvalidEvent`.
 - Retiring a replacement brings the replaced fact back. M4 should confirm this is the undo the owner wants, and decide what happens when a replacement expires (now: the old fact stays replaced).
 - Runtime is Python; marketplace owner name is Bruce Forte; `source` has the fourth value `system`.
-- Temporary remarks are refused until M3; "remember" and "do not" are directive words; a folder the person named must be a `paths` matcher; `.facts/` is invisible until it holds a fact; the seen-record resets at every SessionStart but `resume`; quote comparison ignores case and backticks.
+- "remember" and "do not" are directive words; a folder the person named must be a `paths` matcher; `.facts/` is invisible until it holds a fact; the seen-record resets at every SessionStart but `resume`; quote comparison ignores case and backticks.
