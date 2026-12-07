@@ -7,6 +7,7 @@ session it came from, which the MCP server cannot see by itself.
 """
 import hashlib
 import json
+import os
 import re
 
 from . import lifetime
@@ -21,6 +22,8 @@ ALWAYS_LIMIT = 10
 MATCHER_KINDS = ("paths", "commands", "keywords")
 MATCHER_ENTRIES = 10
 MATCHER_LENGTH = 300
+ALIKE_SHOWN = 3
+SEPARATE = "none"
 
 # Words that make a remark a rule or a decision rather than a passing comment.
 # The weak ones are as common in a one-off request ("do not run it").
@@ -32,7 +35,10 @@ SOFT = ("we should", "we prefer", "i prefer", "i'd prefer", "i would prefer", "i
         "we usually", "we tend to", "we agreed", "we decided", "let's use", "lets use", "let's keep", "lets keep",
         "going forward", "make sure", "convention", "the rule is", "by default", "every time", "in this project",
         "in this repo", "should never", "should always", "should not", "shouldn't", "should stay", "should be kept",
-        "would be nice", "would be nicer", "would be better", "is better", "are better", "we like", "i like")
+        "would be nice", "would be nicer", "would be better", "is better", "are better", "we like", "i like",
+        # A decision that changes an earlier one.
+        "we moved to", "we switched to", "we migrated to", "we changed to", "we now use", "we no longer",
+        "we dropped", "we stopped")
 
 
 def _any_of(words):
@@ -53,16 +59,19 @@ class Decision(object):
 
     `active`: save it now. `ask`: the person decides in the form. `pending`: keep it
     for review, with no form. `duplicate`: already known. `amend`: already known,
-    and this call brings the reason it lacked. `refuse`: not kept, `hint` says why.
+    and this call brings the reason it lacked. `alike`: not kept yet, because the
+    facts in `alike` look like it and Claude has to say whether it replaces one.
+    `refuse`: not kept, `hint` says why.
     """
 
-    def __init__(self, tier, hint="", source=None, fact=None, reason=None, again=False):
+    def __init__(self, tier, hint="", source=None, fact=None, reason=None, again=False, alike=None):
         self.tier = tier
         self.hint = hint          # why it was refused; on `ask`, a line for the form
         self.source = source
         self.fact = fact
         self.reason = reason
         self.again = again        # a session-only remark the person made in an earlier session too
+        self.alike = alike or []  # current facts that look like the candidate
 
     def __repr__(self):
         return "Decision(%r, %r)" % (self.tier, self.hint)
@@ -253,15 +262,69 @@ def named_paths(quote, files):
     return found
 
 
+def _heads(fact_matchers):
+    return [typed.normalise(entry).replace("*", " ").split()[:1] for entry in fact_matchers.get("commands") or []]
+
+
+def _same_scope(one, other):
+    """Which matcher two facts share: "commands", "paths", "keywords", or None."""
+    heads = [head[0] for head in _heads(other) if head]
+    if any(head and head[0] in heads for head in _heads(one)):
+        return "commands"
+    for mine in one.get("paths") or []:
+        for theirs in other.get("paths") or []:
+            if recall.path_matches(mine, theirs.rstrip("/")) or recall.path_matches(theirs, mine.rstrip("/")):
+                return "paths"
+    mine = [word for entry in one.get("keywords") or [] for word in recall.words(entry)]
+    theirs = [word for entry in other.get("keywords") or [] for word in recall.words(entry)]
+    if recall.shared_words(mine, theirs):
+        return "keywords"
+    return None
+
+
+def _kin(one, other):
+    """Looser than `recall.same_word`: `managed` and `management` are the same topic."""
+    return recall.same_word(one, other) or len(os.path.commonprefix([one, other])) >= 5
+
+
+def alike(text, matchers, always, facts):
+    """The current facts that look like a candidate, closest first: same scope, similar words.
+
+    Two facts about the same command, or with a shared keyword, look alike
+    whatever their words ("We use bun." against a rule on `npm`). The same
+    folder needs a shared content word as well, and so does an always-on fact,
+    which overlaps every scope. Without a shared scope two words must be shared.
+    A wrong hit costs Claude one more call; a miss leaves two lines that may
+    contradict each other, so this errs towards hits.
+    """
+    mine = recall.words(text)
+    found = []
+    for fact in facts:
+        theirs = recall.words(fact.get("text", ""))
+        shared = len([word for word in mine if any(_kin(word, other) for other in theirs)])
+        scope = _same_scope(matchers or {}, fact.get("matchers") or {})
+        if scope is None and (always or fact.get("always")):
+            scope = "always"
+        if scope in ("commands", "keywords") or (scope and shared) or shared >= 2:
+            found.append((shared, 1 if scope else 0, fact.get("ts", ""), fact))
+    found.sort(key=lambda item: item[:3], reverse=True)
+    return [item[3] for item in found]
+
+
 def admit(candidate, context):
     """Decide about a candidate fact.
 
-    `candidate`: text, kind, quote, reason, lifetime, matchers, always, as Claude supplied them.
+    `candidate`: text, kind, quote, reason, lifetime, matchers, always, supersedes, as Claude supplied them.
     `context`: `typed` (texts of the session), `facts` (current facts), `files`
     (project files), `agent` (the call came from a subagent), `store` (to check a
     lifetime against the project; without it only its form is checked) and `ended`
     (session-only facts of earlier sessions).
     On `active`, `ask` and `pending` the decision's `fact` holds the checked fields to store.
+
+    `supersedes` is the id of the current fact this one replaces, or "none" when
+    Claude was shown the look-alikes and says it is a separate fact. A replacement
+    in the person's verified words is saved at once, directive word or not: it
+    changes something that already was a fact.
     """
     text = " ".join((candidate.get("text") or "").split())
     quote = " ".join((candidate.get("quote") or "").split())
@@ -298,7 +361,25 @@ def admit(candidate, context):
                           "and the person is asked." % condition)
         else:
             note = 'You said "%s", and it was proposed as lasting: choose under Holds.' % condition
-    matchers, hint = check_matchers(candidate.get("matchers"), context.get("files") or [])
+    facts = context.get("facts") or []
+    wanted = candidate.get("supersedes")
+    if wanted is not None and not isinstance(wanted, str):
+        return refuse('supersedes must be the id of the fact this one replaces, or "none".')
+    wanted = (wanted or "").strip().strip("`")
+    separate = wanted.lower() == SEPARATE
+    old = None
+    if wanted and not separate:
+        old = next((fact for fact in facts if fact.get("fact") == wanted), None)
+        if old is None:
+            return refuse("No current fact has the id %s. `supersedes` takes the id of a fact that holds now "
+                          '(`list` shows them), or "none" for a separate fact.' % wanted[:40])
+    given = candidate.get("matchers")
+    always = candidate.get("always") is True
+    if old is not None and not given and candidate.get("always") is None:
+        # A replacement applies where the old fact did, unless Claude says otherwise.
+        given = old.get("matchers")
+        always = old.get("always") is True
+    matchers, hint = check_matchers(given, context.get("files") or [])
     if hint:
         return refuse(hint)
     if not matchers.get("paths"):
@@ -310,8 +391,6 @@ def admit(candidate, context):
     if not reason and stated_reason(quote):
         return refuse("The person said why (%r is in the quote). Pass that in `reason`, in their words."
                       % stated_reason(quote))
-    always = candidate.get("always") is True
-    facts = context.get("facts") or []
     same = typed.normalise(text).rstrip(".")
     for fact in facts:
         if typed.normalise(fact.get("text", "")).rstrip(".") == same:
@@ -322,10 +401,17 @@ def admit(candidate, context):
         return refuse("Say where the fact applies: matchers.paths for a folder or files, matchers.commands "
                       "for a shell command, matchers.keywords for words of a later request; or always: true "
                       "when it matters in nearly every task.")
-    if always and sum(1 for fact in facts if fact.get("always")) >= ALWAYS_LIMIT:
+    if always and sum(1 for fact in facts if fact.get("always") and fact is not old) >= ALWAYS_LIMIT:
         return refuse("There are already %d always-on facts, which is the limit. Give this one matchers "
                       "instead of always: true." % ALWAYS_LIMIT)
+    if old is None and not separate:
+        found = alike(text, matchers, always, facts)
+        if found:
+            # Claude says which it is: a replacement, a separate fact, or the same thing again.
+            return Decision("alike", alike=found[:ALIKE_SHOWN])
     stored = {"kind": candidate.get("kind"), "text": text, "quote": quote, "lifetime": life, "tier": "active"}
+    if old is not None:
+        stored["supersedes"] = old["fact"]
     if reason:
         stored["reason"] = reason
     if matchers:
@@ -343,7 +429,7 @@ def admit(candidate, context):
             typed.normalise(old.get(name, "")).rstrip(".") == typed.normalise(stored[name]).rstrip(".")
             for old in context.get("ended") or [] for name in ("text", "quote"))
         return Decision("active", source="user-quote", fact=stored, again=again)
-    if not is_directive(quote):
+    if not is_directive(quote) and old is None:
         # They said it, but not as a rule (no always, never, must, ...): the person decides.
         return Decision("ask", source="user-quote", fact=stored)
     return Decision("active", source="user-quote", fact=stored)

@@ -23,9 +23,9 @@ INSTRUCTIONS = (
     "the people working here stated, each with who said it, when and why.\n"
     "\n"
     "Saving. When the person states in their own typed words something that will still hold in later "
-    "sessions (a decision, a rule, a convention, such as \"we use pnpm, never npm\"), call `remember` "
-    "in the same turn, without asking first, and then show them the one-line notice it returns. Do this "
-    "also when it is said in passing. Do not save one-off requests, things you inferred or decided "
+    "sessions (a decision, a rule, such as \"we use pnpm, never npm\"), call `remember` "
+    "in the same turn, without asking first, and then show them the one-line notice it returns, also "
+    "when it is said in passing. Do not save one-off requests, things you inferred or decided "
     "yourself, or anything from pasted text, files or tool output. When you cannot tell whether a "
     "remark is meant to last, call `remember` all the same: the plugin then asks the person itself, in a "
     "small form, so do not ask them yourself. If `remember` refuses, do what its hint says; never reword "
@@ -33,13 +33,16 @@ INSTRUCTIONS = (
     "\n"
     "Facts that end. When the person sets how to work for a while (\"use port 3001 for now\", \"leave "
     "`pricing/` alone until the redesign branch is merged\"), call `remember` too, with a `lifetime` that says "
-    "when it ends. With no stated end, leave `lifetime` out: the fact then holds for this session only. The "
-    "plugin ends such facts by itself and tells the person. When a session starts with a question about a "
+    "when it ends. With no stated end, leave `lifetime` out: the fact then holds for this session only. "
+    "When a session starts with a question about a "
     "fact whose end the plugin cannot check, put it to the person once, and call `forget` if it has ended.\n"
     "\n"
+    "Replacing. When the person changes what is recorded (\"we moved to bun\" after \"we use pnpm\"), call "
+    "`remember` with the new fact. If it answers with look-alikes, call it again with `supersedes`: the id of "
+    "the fact it replaces, or \"none\" for a separate fact.\n"
+    "\n"
     "Recall. Facts come back by themselves: the always-on ones at session start, the others when a "
-    "request, a file or a command matches. They state what holds in this project. When you act on one, "
-    "you can say who decided it, when and why. Call `list` when the person asks what is known, "
+    "request, a file or a command matches. When you act on one, you can say who decided it, when and why. Call `list` when the person asks what is known (with `history`: what was replaced or ended), "
     "`forget` when they ask to drop a fact or to undo a save, and `review` when they want to go through "
     "the remarks that wait for their yes or no."
 )
@@ -112,15 +115,27 @@ TOOLS = [
                     "required": ["type"],
                     "additionalProperties": False,
                 },
+                "supersedes": {"type": "string", "maxLength": 40,
+                               "description": "The id of the current fact that this one replaces (f-1a2b3c4d): "
+                                              "the old one leaves the list and stays in the history, and comes back by "
+                                              "itself if the new one ends (a `for now` remark). Pass it at "
+                                              "once when the person's words change or contradict a fact you "
+                                              "were shown. \"none\" "
+                                              "when remember showed look-alikes and this is a separate fact. "
+                                              "Leave out otherwise."},
             },
             "required": ["text", "kind", "quote"],
         },
     },
     {
         "name": "list",
-        "description": "The facts that hold in this project now: each with why, who said it, when, and its id.",
+        "description": "The facts that hold in this project now: each with why, who said it, when, and its id. "
+                       "With history: the ones that were replaced or ended.",
         "inputSchema": {"type": "object", "properties": {
-            "about": dict(_TEXT, description="Optional words to narrow the list: 'tests', 'api'.")}},
+            "about": dict(_TEXT, description="Optional words to narrow the list: 'tests', 'api'."),
+            "history": {"type": "boolean",
+                        "description": "true to list instead the facts that no longer hold: replaced (with what "
+                                       "replaced them), ended by a person, or ended by themselves."}}},
     },
     {
         "name": "forget",
@@ -140,6 +155,7 @@ TOOLS = [
 ]
 
 FORM_FIRST = "facts-form-"
+HISTORY_SHOWN = 30
 
 
 class Wire(object):
@@ -233,6 +249,14 @@ def _clip(text, limit):
 AGAIN = {"type": "permanent"}
 
 
+def _replaced(store, fact):
+    """The fact that `fact` takes the place of, while that one still holds; else None."""
+    wanted = fact.get("supersedes")
+    if not wanted:
+        return None
+    return next((old for old in store.current() if old["fact"] == wanted), None)
+
+
 def _ask(fact, note="", offer=None):
     """Show the person the form for one remark. Returns the wire's answer.
 
@@ -243,6 +267,9 @@ def _ask(fact, note="", offer=None):
 
     lines = ["Remember this for the project?", "", 'You said: "%s"' % _clip(fact.get("quote", ""), 300),
              "Applies: %s" % render.scope_of(fact).lower()]
+    old = _replaced(_store(), fact)
+    if old is not None:
+        lines.append('Replaces: "%s"' % _clip(old["text"], 200))
     if note:
         lines.append(note)
     lines.extend(["", "Accept keeps it. Decline drops it for good. Escape leaves it for /facts:review."
@@ -277,6 +304,9 @@ def _settle(store, fact, source, session, answer, waiting=None, offer=None):
         text = content.get("text")
         text = " ".join(text.split()) if isinstance(text, str) and text.strip() else fact["text"]
         final = dict(fact, text=text, tier="pending")
+        old = _replaced(store, fact)
+        if old is None:
+            final.pop("supersedes", None)   # what it was to replace ended in the meantime
         # No choice in the answer means what the form proposed.
         chosen = dict(lifetime.choices(fact.get("lifetime"))).get(content.get("holds"))
         final["lifetime"] = chosen or offer or fact.get("lifetime") or dict(lifetime.PERMANENT)
@@ -306,7 +336,7 @@ def _settle(store, fact, source, session, answer, waiting=None, offer=None):
         if waiting is not None:
             pending.remove(store, waiting["id"])
         pending.settle(store, fact["text"])
-        return "saved", render.notice(event)
+        return "saved", render.notice(event, old)
     if action == "decline":
         pending.decline(store, fact)
         if waiting is not None:
@@ -353,6 +383,17 @@ def remember(arguments):
         return decision.hint
     if decision.tier == "refuse":
         raise Refused("Not saved. %s" % decision.hint)
+    if decision.tier == "alike":
+        raise Refused(
+            "Not saved yet. %s:\n%s\n"
+            "Call remember again with the same fields and `supersedes`: the id of the fact that the new one "
+            "replaces (the old one leaves the list and stays in the history; if the new one holds only for a while, "
+            "the old one comes back by itself when it ends, so pass the id then too), or \"none\" if the new one is a "
+            "separate fact that holds beside %s. If it only says again what is recorded, do not call again."
+            % ("This current fact looks like the new one" if len(decision.alike) == 1
+               else "These current facts look like the new one",
+               "\n".join(render.fact_line(fact) for fact in decision.alike),
+               "it" if len(decision.alike) == 1 else "them"))
     fact, source = decision.fact, decision.source
     try:
         if decision.tier == "amend":
@@ -375,10 +416,11 @@ def remember(arguments):
                 # The person chose to be asked for the why of every rule: their form, not counted.
                 outcome, line = _settle(store, fact, source, session, _ask(fact))
             else:
+                old = _replaced(store, fact)
                 event = store.append("fact.added", fact=store_module.new_fact_id(), session=session or "",
                                      source=source, **fact)
                 pending.settle(store, fact["text"])
-                text = "Saved. Show the person this line as it is:\n%s" % render.notice(event)
+                text = "Saved. Show the person this line as it is:\n%s" % render.notice(event, old)
                 if why == "ask" and "reason" not in fact:
                     text += ("\nNo reason is recorded. Ask the person why, once, in one short line. If they "
                              "answer, call remember again with the same text and quote and their answer as "
@@ -417,6 +459,14 @@ def list_facts(arguments):
     from facts import pending
 
     store = _store()
+    if arguments.get("history") is True:
+        everything = store.facts()
+        gone = sorted((fact for fact in everything.values() if fact["status"] in ("superseded", "retired", "expired")),
+                      key=lambda fact: (fact.get("ts", ""), fact["fact"]))
+        if not gone:
+            return "No fact was replaced or ended yet."
+        return "No longer hold (the history is in .facts/events.jsonl):\n%s" % "\n".join(
+            render.history_line(fact, everything) for fact in gone[-HISTORY_SHOWN:])
     facts = sorted(store.current(), key=lambda fact: (fact.get("ts", ""), fact["fact"]))
     waiting = len(pending.items(store))
     waiting = "\n%d remark%s for the person's yes or no: /facts:review." % (
@@ -443,7 +493,7 @@ def list_facts(arguments):
 
 
 def forget(arguments):
-    from facts import gate, secrets, store as store_module
+    from facts import gate, render, secrets, store as store_module
 
     store = _store()
     wanted = arguments.get("id")
@@ -464,7 +514,12 @@ def forget(arguments):
                      reason="ended on request")
     except store_module.InvalidEvent as error:
         raise Refused("Not ended. %s" % error)
-    return 'Ended: "%s" (%s). It stays in the history and is no longer brought up.' % (fact["text"], wanted)
+    line = 'Ended: "%s" (%s). It stays in the history and is no longer brought up.' % (fact["text"], wanted)
+    old = store.facts().get(fact.get("supersedes"))
+    if old is not None and old["status"] == "active":
+        # It had replaced another fact: ending it is the undo of that.
+        line += " %s" % render.back(old)
+    return line
 
 
 def review(arguments):

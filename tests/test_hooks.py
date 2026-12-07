@@ -248,7 +248,8 @@ class Recall(SessionCase):
         self.say("we always lint. we always test. we always format.")
         for word in ("lint", "test", "format"):
             self.call("remember", {"kind": "rule", "text": "The code is always %sed before a commit." % word,
-                                   "quote": "we always %s" % word, "matchers": {"keywords": ["commit"]}})
+                                   "quote": "we always %s" % word, "matchers": {"keywords": ["commit"]},
+                                   "supersedes": "none"})
         self.hook("SessionStart", "B", source="startup")
         self.assertEqual(self.say("commit this", session="B").count("\n- "), 2)
         self.assertEqual(self.say("commit this", session="B").count("\n- "), 1)

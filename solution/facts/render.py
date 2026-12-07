@@ -27,6 +27,8 @@ def fact_line(fact):
     lifetime = fact.get("lifetime") or {}
     if lifetime.get("type", "permanent") != "permanent":
         notes.append("holds %s" % lifetimes.describe(lifetime))
+    if fact.get("supersedes"):
+        notes.append("replaced %s" % fact["supersedes"])   # the history has the old one
     if fact.get("stale"):
         notes.append("may be out of date")
     line = "- %s" % " ".join(fact["text"].split())
@@ -66,14 +68,45 @@ def injected(event_name, lines):
     return "%s\n%s" % (INTRO.get(event_name, INTRO["SessionStart"]), lines)
 
 
-def notice(fact):
-    """The one line the person sees when a fact was saved, with its undo."""
+def notice(fact, replaced=None):
+    """The one line the person sees when a fact was saved, with its undo.
+
+    `replaced` is the fact it took the place of: the line then names both.
+    """
     lifetime = fact.get("lifetime") or {}
     holds = " %s" % lifetimes.describe(lifetime) if lifetime.get("type", "permanent") != "permanent" else ""
+    if replaced is not None:
+        return 'Replaced%s: "%s" is now "%s" (%s, %s). To undo: "forget %s".' % (
+            holds, " ".join(replaced["text"].split()), " ".join(fact["text"].split()), fact["kind"],
+            scope_of(fact).lower(), fact["fact"])
     return 'Remembered%s: "%s" (%s, %s). To undo: "forget %s".' % (
         holds, " ".join(fact["text"].split()), fact["kind"], scope_of(fact).lower(), fact["fact"])
 
 
+def back(fact):
+    """The words that say a replaced fact holds again."""
+    return '"%s" holds again (%s).' % (" ".join(fact["text"].split()), fact["fact"])
+
+
+def history_line(fact, facts):
+    """One line for a fact that no longer holds: what it said, and what became of it."""
+    status = fact.get("status")
+    if status == "superseded":
+        new = facts.get(fact.get("superseded_by")) or {}
+        what = 'replaced on %s by "%s" (%s)' % (new.get("ts", "")[:10], " ".join(new.get("text", "").split()),
+                                                 fact.get("superseded_by"))
+    else:
+        what = "%s on %s" % ("ended by a person" if status == "retired" else "ended by itself",
+                             (fact.get("ended") or "")[:10])
+        if fact.get("ended_reason"):
+            what += ": %s" % " ".join(fact["ended_reason"].split())
+    return '- "%s" (%s; %s; %s): %s `%s`' % (" ".join(fact["text"].split()), fact["kind"], fact["author"],
+                                           fact["ts"][:10], what, fact["fact"])
+
+
 def ended(fact, why):
-    """The one line that says a fact ended by itself."""
-    return '"%s" has ended: %s.' % (" ".join(fact["text"].split()), why)
+    """The one line that says a fact ended by itself, and which fact it had replaced holds again."""
+    line = '"%s" has ended: %s.' % (" ".join(fact["text"].split()), why)
+    if fact.get("back"):
+        line += " %s" % back(fact["back"])
+    return line

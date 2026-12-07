@@ -24,8 +24,9 @@ OWN_TOOLS = "mcp__plugin_facts_"
 TURN = "turn.json"
 NUDGE = ("facts plugin: this message may state something that holds beyond this task (it says \"%s\"). If it "
          "is a lasting rule, decision or preference of the project, call `remember` now with the person's "
-         "exact words, before other work; when unsure, call it too, and the plugin asks the person. If it is "
-         "a one-off request, do nothing.")
+         "exact words, before other work; when unsure, call it too, and the plugin asks the person. If it "
+         "changes or contradicts a fact already recorded, pass that fact's id as `supersedes`. If it is a "
+         "one-off request, do nothing.")
 FOR_A_WHILE = ("facts plugin: this message says \"%s\". If it sets how to work in this project for a while, "
                "not only what to do in this one task, call `remember` now with the person's exact words and a "
                "`lifetime` that says when it ends; when they stated no end, leave `lifetime` out and it holds "

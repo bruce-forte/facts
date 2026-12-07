@@ -121,11 +121,12 @@ def fold(events):
             for anchor in state.get("anchors") or []:
                 if anchor.get("path") == event.get("from"):
                     anchor["path"] = event.get("to")
-    # A replacement counts once it is active. A pending one replaces nothing,
-    # and retiring the replacement brings the old fact back (the undo).
+    # A replacement counts while it holds. A pending one replaces nothing;
+    # retiring the replacement brings the old fact back (the undo), and so does
+    # a replacement that ends by itself ("use bun for now" over "we use pnpm").
     for state in sorted(facts.values(), key=lambda item: item["ts"]):
         old = facts.get(state.get("supersedes"))
-        if old is not None and old is not state and state["status"] in ("active", "superseded", "expired"):
+        if old is not None and old is not state and state["status"] in ("active", "superseded"):
             if old["status"] in ("active", "pending"):
                 old.update(status="superseded", superseded_by=state["fact"])
     return facts

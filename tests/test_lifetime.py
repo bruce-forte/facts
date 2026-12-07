@@ -296,7 +296,7 @@ class Sessions(FormCase):
         text, failed, forms = self.ask("remember", proposal)
         self.assertEqual((failed, forms), (False, []))
         # Proposed as lasting although they said "until": the person decides.
-        lasting = dict(proposal, text="Nobody touches pricing/.", lifetime={"type": "permanent"})
+        lasting = dict(proposal, text="Nobody touches pricing/.", lifetime={"type": "permanent"}, supersedes="none")
         text, failed, forms = self.ask("remember", lasting, [{"result": {"action": "accept", "content": {
             "text": "Nobody touches pricing/.", "holds": "for this session only"}}}])
         self.assertFalse(failed, text)

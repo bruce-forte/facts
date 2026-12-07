@@ -328,19 +328,33 @@ def sweep(store, session="", source=None, today=None):
     """End the current facts whose condition is met.
 
     Returns (ended, questions): [(fact, why)] for the facts that were ended just
-    now, and [(fact, question)] for those only the person can answer for.
+    now, and [(fact, question)] for those only the person can answer for. An
+    ended fact that had replaced another carries it as `back` when it holds again.
     """
     ended, questions = [], []
-    for fact in sorted(store.current(), key=lambda item: (item.get("ts", ""), item["fact"])):
-        if (fact.get("lifetime") or PERMANENT).get("type", "permanent") == "permanent":
-            continue
-        state, text = met(fact, store, session, source, today)
-        if state == "met":
-            store.append("fact.expired", fact=fact["fact"], session=session or "", source="system",
-                         reason=text[:300])
-            ended.append((fact, text))
-        elif state == "ask":
-            questions.append((fact, text))
+    done = set()
+    # A fact that ends may bring back the fact it had replaced, whose own end may have come: look again.
+    for _ in range(5):
+        fresh = [fact for fact in store.current() if fact["fact"] not in done]
+        if not fresh:
+            break
+        for fact in sorted(fresh, key=lambda item: (item.get("ts", ""), item["fact"])):
+            done.add(fact["fact"])
+            if (fact.get("lifetime") or PERMANENT).get("type", "permanent") == "permanent":
+                continue
+            state, text = met(fact, store, session, source, today)
+            if state == "met":
+                store.append("fact.expired", fact=fact["fact"], session=session or "", source="system",
+                             reason=text[:300])
+                ended.append((fact, text))
+            elif state == "ask":
+                questions.append((fact, text))
+    if ended:
+        facts = store.facts()
+        for fact, _ in ended:
+            old = facts.get(fact.get("supersedes"))
+            if old is not None and old["status"] == "active":
+                fact["back"] = old
     return ended, questions
 
 
