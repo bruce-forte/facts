@@ -3,7 +3,7 @@
   "profile_id": "addamsson",
   "project_id": "never-say-it-twice",
   "generator_version": "2.0.0",
-  "last_applied_at": "2026-12-05T14:26:26.69714467Z",
+  "last_applied_at": "2026-12-08T20:09:07.86720823Z",
   "managed_files": {
     ".claude/skills/code-review/SKILL.md": {
       "hash": "9c921a8d88138a41401d8897ca1bb852088ab1b7b605cdd04edc13e3e8aab6dd",
@@ -94,6 +94,11 @@
       "hash": "5c479fd562c691851690e8b18c8501045bef0943c10743d636b2fae26add1d28",
       "asset_id": "handoff",
       "source_rel": "agents/openai.yaml"
+    },
+    ".claude/skills/harden/SKILL.md": {
+      "hash": "d2b04b8350e019e315d02fe49cc7758359bc106aea70ad42de51fcd1deedc20f",
+      "asset_id": "harden",
+      "source_rel": "SKILL.md"
     },
     ".claude/skills/research/SKILL.md": {
       "hash": "1f629e18ab899412683bc6a1c4efb4339999e27c2fdac328f26ee10a8c031d33",
@@ -194,6 +199,11 @@
       "hash": "5c479fd562c691851690e8b18c8501045bef0943c10743d636b2fae26add1d28",
       "asset_id": "handoff",
       "source_rel": "agents/openai.yaml"
+    },
+    ".codex/skills/harden/SKILL.md": {
+      "hash": "d2b04b8350e019e315d02fe49cc7758359bc106aea70ad42de51fcd1deedc20f",
+      "asset_id": "harden",
+      "source_rel": "SKILL.md"
     },
     ".codex/skills/research/SKILL.md": {
       "hash": "1f629e18ab899412683bc6a1c4efb4339999e27c2fdac328f26ee10a8c031d33",
