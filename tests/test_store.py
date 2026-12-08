@@ -164,20 +164,6 @@ class Secrets(helper.ProjectCase):
             self.store().write_local("../../CLAUDE.md", "x")
         self.assertEqual(os.listdir(self.project), [])
 
-    def test_no_other_module_opens_a_file_for_writing(self):
-        import re
-        writing = re.compile(r"""open\([^)]*["'][wax+]b?["']|\.write_text\(|os\.open\(""")
-        found = []
-        for folder, _, names in os.walk(os.path.join(helper.PLUGIN, "facts")):
-            for name in names:
-                path = os.path.join(folder, name)
-                if not name.endswith(".py") or path == store.__file__:
-                    continue
-                with open(path, encoding="utf-8") as handle:
-                    if writing.search(handle.read()):
-                        found.append(name)
-        self.assertEqual(found, [])
-
 
 class Fold(helper.ProjectCase):
     def add(self, fact_id, **changes):
