@@ -40,7 +40,10 @@ def fact_line(fact):
     if fact.get("supersedes"):
         notes.append("replaced %s" % fact["supersedes"])   # the history has the old one
     if fact.get("stale"):
-        notes.append("may be out of date")
+        why = " ".join((fact.get("stale_reason") or "").split())
+        notes.append("may be out of date: %s" % why if why else "may be out of date")
+    elif fact.get("changed"):   # set only when a fact is shown to Claude, never in FACTS.md
+        notes.append("%s changed since this was recorded" % ", ".join("`%s`" % path for path in fact["changed"]))
     line = "- %s" % " ".join(fact["text"].split())
     if fact.get("reason"):
         line += " Why: %s" % " ".join(fact["reason"].split())
@@ -129,3 +132,13 @@ def ended(fact, why):
     if fact.get("back"):
         line += " %s" % back(fact["back"])
     return line
+
+
+def moved(fact, old, new):
+    """The one line that says a rename was followed."""
+    return '"%s" now points at %s (%s was renamed).' % (" ".join(fact["text"].split()), new, old)
+
+
+def stale(fact, reason):
+    """The one line that says a fact's anchor is gone."""
+    return '"%s" may be out of date: %s (%s).' % (" ".join(fact["text"].split()), reason, fact["fact"])

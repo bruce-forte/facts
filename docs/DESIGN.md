@@ -2,7 +2,7 @@
 
 The design as it stands on 2026-12-06, with every later amendment folded in. Read this before building. It says what was decided, not why; the reasons and the evidence are in [research/ideas-vs-requirements.md](./research/ideas-vs-requirements.md) and the files it links. The build order is in [ROADMAP.md](./ROADMAP.md). If this file and a research file disagree, this file is the newer one.
 
-Milestones M0 to M6 are built: the launcher, the dispatcher, the store, the event schema, the secret check, the MCP server with `remember`, `list`, `forget` and `review`, the quote check, recall, the form for doubtful remarks, the pending list, the capture nudge, the one setting, lifetimes, the sweep that ends facts at session start, replacing a fact with look-alikes and `supersedes`, lessons from a check that failed and then passed, and the block of a rule that was broken twice. The rest is not. Parts marked "verified" were checked in a running Claude Code 2.1.337 on Linux ([research/prototype-results.md](./research/prototype-results.md)); the rest is design.
+Milestones M0 to M7 are built: the launcher, the dispatcher, the store, the event schema, the secret check, the MCP server with `remember`, `list`, `forget` and `review`, the quote check, recall, the form for doubtful remarks, the pending list, the capture nudge, the one setting, lifetimes, the sweep that ends facts at session start, replacing a fact with look-alikes and `supersedes`, lessons from a check that failed and then passed, the block of a rule that was broken twice, and anchors with rename following and the form for a fact whose code is gone. Only the hand-in (M8) is left. Parts marked "verified" were checked in a running Claude Code 2.1.337 on Linux ([research/prototype-results.md](./research/prototype-results.md)); the rest is design.
 
 ## What it is
 
@@ -81,8 +81,9 @@ All of these are set by plugin code, never by Claude.
 | `fact.violated` | `tool`, `matched` | a tool call hit the rule's matcher |
 | `fact.promoted` | | the rule now denies: source `system` after the second violation, `user-quote` when the person typed `block <id>` |
 | `fact.allowed_once` | | the person typed `allow <id>`; source `user-quote` |
-| `fact.stale` / `fact.unstale` | `reason` | an anchor is gone, or was restored |
-| `fact.anchor_moved` | `from`, `to` | a rename was followed |
+| `fact.stale` | `reason` (what is gone) | an anchor is gone; source `system` |
+| `fact.unstale` | `reason`; `anchors` when a person answered the form (the anchors the fact has from now on) | the code is there again (`system`), or the person kept or updated the fact (`user-quote`) |
+| `fact.anchor_moved` | `from`, `to` | a rename was followed (`system`), or the person gave the new place in the form (`user-quote`); the fold moves the anchor and every `paths` entry at or under `from` |
 | `lesson.evidence` | `check` (what is checked: `test`, `build`, …), `failed`, `passed` (the two commands) | a check failed and later passed; written when a lesson cites it, source `system` |
 
 The fact carried by `fact.added`:
@@ -97,7 +98,7 @@ The fact carried by `fact.added`:
 | `matchers` | `paths`, `commands`, `keywords`, `forbid`, `forbid_commands`; see "Matchers" |
 | `always` | true for the always-on list |
 | `enforcement` | `remind` or `block` |
-| `anchors` | list of `{path, symbol?, hash, commit?}`; no `commit` outside git |
+| `anchors` | list of `{path, symbol?, hash, commit?}`, set by the plugin; no `commit` outside git; see "Staleness" |
 | `evidence` | ids of `lesson.evidence` events, for lessons |
 | `tier` | `active` or `pending` |
 
@@ -113,7 +114,7 @@ A PreToolUse hook answers `allow` for the plugin's own tools. Without it every c
 
 **Which session a call belongs to.** The server is one process for the whole run of Claude Code and is not told the session id, which changes on `/clear`. The same PreToolUse hook therefore leaves a note in the session's folder, named by a hash of the call's arguments, with the session id and whether the call came from a subagent. The server computes the same hash and reads the note (verified: the arguments arrive unchanged). With no note and exactly one live session in the checkout, that session is taken; otherwise the session is unknown and no quote verifies.
 
-Built so far: `text`, `kind`, `quote`, `reason`, `lifetime`, `matchers` (`paths`, `commands`, `keywords`, `forbid`, `forbid_commands`), `always`, `supersedes` and `evidence`. `enforcement` is not a field of `remember`: Claude cannot mark a rule hard. `quote` is required except for a lesson. `review` takes nothing and walks the pending list. `list` takes optional words to narrow by, or `history: true` for the facts that no longer hold, each with what became of it (replaced by which fact, ended by a person, ended by itself; the last 30); `forget` takes a fact id and writes `fact.retired` with source `inferred`; for a rule that blocks it is refused unless the person typed a word that asks for it in this session (forget, drop, remove, retire, delete, undo, lift).
+Built: `text`, `kind`, `quote`, `reason`, `lifetime`, `matchers` (`paths`, `commands`, `keywords`, `forbid`, `forbid_commands`), `always`, `supersedes`, `evidence` and `anchors` (a list of `{path, symbol?}`; hash and commit are the plugin's). `enforcement` is not a field of `remember`: Claude cannot mark a rule hard. `quote` is required except for a lesson. `review` walks the facts that may be out of date and then the pending list; with `stale: true` only the former. `list` takes optional words to narrow by, or `history: true` for the facts that no longer hold, each with what became of it (replaced by which fact, ended by a person, ended by itself; the last 30); `forget` takes a fact id and writes `fact.retired` with source `inferred`; for a rule that blocks it is refused unless the person typed a word that asks for it in this session (forget, drop, remove, retire, delete, undo, lift).
 
 ## The gate: keeping non-facts out
 
@@ -141,7 +142,7 @@ At most three unsolicited forms per session; after that doubtful facts go straig
 
 While a form is open the server keeps reading: it answers pings, queues other requests, and closes the form as later when Claude Code cancels the tool call.
 
-`/facts:review` (a skill that tells Claude to call the `review` tool) walks the pending list with the same form, oldest first; stale facts join in M7. Escape stops the walk. A remark whose path no longer exists, or that is known by now, is dropped with a line saying so. SessionStart tells the person how many remarks wait.
+`/facts:review` (a skill that tells Claude to call the `review` tool) walks the pending list with the same form, oldest first, after the facts that may be out of date (see "Staleness"). Escape stops the walk. A remark whose path no longer exists, or that is known by now, is dropped with a line saying so. SessionStart tells the person how many remarks wait.
 
 ## Capture
 
@@ -238,13 +239,29 @@ Each fact has one, stored as `{"type": ..., "value": ...}`. `permanent` and `ses
 
 ## Staleness
 
+Built in M7. The three points marked "owner" were decided by the owner on 2026-12-07, one question at a time; the rest are choices made while building.
+
 Only declared anchors are judged, never names in the fact's text.
 
-- Unambiguous git rename: the anchor is updated, with a notice.
-- Path gone after rename-follow fails, or the symbol no longer appears: the fact is flagged stale, recalled with a warning, and the form offers update, retire or keep.
-- Content changed: a soft note on recall, no form.
+**Anchors** (owner). Every plain entry of a fact's `paths` (a folder or a file that exists, never a glob) is an anchor, made by the plugin. Claude may add more in `remember`, as `{path, symbol?}`: the path must exist and be relative, a symbol needs a file and must stand in it. The plugin stores with each the content hash of the file (a folder's is never compared) and, in git, the commit at that moment. At most 10. A pending remark keeps its anchors.
 
-Checked in the SessionStart sweep and before a fact is shown.
+**What is looked at.** A path is gone when nothing is there, or when it is a folder with no file in it. A symbol is gone when the file no longer holds it as a whole word (for `Type.method` only `method` is looked for); a file over 2 MB is not judged.
+
+- **Unambiguous git rename**: the path is gone and `git diff --name-status -M <the anchor's commit>` against the working tree (so a staged `git mv` counts before it is committed) shows one place it went: for a file, its rename; for a folder, every renamed file under it went the same way. `fact.anchor_moved` is written, the fold moves the anchor and the fact's `paths` entries at or under the old path, and the person and Claude get one line (`… now points at server/api (api was renamed).`). The fact's sentence is not changed. A symbol must still stand in the file at its new place.
+- **Gone, with no rename to follow** (a plain `mv` git does not know, a deleted file, a folder split two ways, no git), or the symbol gone: `fact.stale` with what is gone, once. The fact is still brought up, with `may be out of date: …` on its line, also in `FACTS.md`.
+- **There again** (another branch, a restored file): `fact.unstale`, by itself.
+- **Content changed**: nothing is written. When the fact is shown to Claude its line carries `` `path` changed since this was recorded ``. Only for a file anchor without a symbol; never in `FACTS.md`.
+
+**When.** In the sweep at every SessionStart, after the lifetime sweep, and before a fact is shown at a prompt or a tool call (only the facts about to be shown; a rename followed there adds its line to the injected text). A failure is logged and the facts are shown as they are.
+
+**The form** (owner: Claude opens it). At a fresh start the person sees one line per flagged fact, and Claude is told to call `review` with `stale: true` in its next reply, once per day and fact (`local/asked.json`, shared with the lifetime questions); the person's line comes at every fresh start. `/facts:review` walks the flagged facts first. `review` looks at the anchors again before it asks, so a fact whose code came back is not asked about. Without a form the flagged facts are listed.
+
+The form shows what is gone, the fact, who added it and when, and has three fields: the text, `Now at` (optional), and `What now`: update it, retire it, keep it as it is (the default). What the answers do (owner):
+
+- **Retire**: `fact.retired`, source `user-quote`. This also ends a rule that blocks: the answer is the person's own.
+- **Keep**: `fact.unstale` with the anchors that still hold; the dead ones are dropped, so the fact is never flagged for them again.
+- **Update**: an edited text is written as `fact.confirmed` with `text`; a new place as `fact.anchor_moved` from the first dead anchor to it (which moves the `paths` entry too), then `fact.unstale` with the new anchors. An edited text or a filled `Now at` counts as an update whatever the choice says, unless it says retire. A place that is not in the project, or an edit that cannot be stored, changes nothing.
+- **Decline or Escape**: the fact stays flagged; Escape stops the walk.
 
 ## Replacing a fact
 

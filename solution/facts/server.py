@@ -133,6 +133,19 @@ TOOLS = [
                     "required": ["type"],
                     "additionalProperties": False,
                 },
+                "anchors": {
+                    "type": "array", "maxItems": 10,
+                    "description": "Optional: the code the fact stands or falls with, beyond `paths` (every plain "
+                                   "folder or file in `paths` is watched already). If the file is renamed the "
+                                   "fact follows; if it or the symbol is gone, the person is asked whether the "
+                                   "fact still holds. Example: [{path: 'Makefile', symbol: 'dev'}] for 'the dev "
+                                   "server is started with make dev'.",
+                    "items": {"type": "object", "properties": {
+                        "path": dict(_TEXT, description="A file or folder that exists, from the top of the project."),
+                        "symbol": dict(_TEXT, description="A name that stands in that file: a function, a "
+                                                          "target, a key. Leave out to watch the path only.")},
+                        "required": ["path"], "additionalProperties": False},
+                },
                 "supersedes": {"type": "string", "maxLength": 40,
                                "description": "The id of the current fact that this one replaces (f-1a2b3c4d): "
                                               "the old one leaves the list and stays in the history, and comes back by "
@@ -166,9 +179,13 @@ TOOLS = [
     },
     {
         "name": "review",
-        "description": "Go through the remarks that wait for the person's yes or no. Opens one form per "
-                       "remark; the person answers there. Returns one line per remark to show them.",
-        "inputSchema": {"type": "object", "properties": {}},
+        "description": "Go through what waits for the person: facts whose code is gone (update, retire or "
+                       "keep), then remarks that wait for their yes or no. Opens one form each; the person "
+                       "answers there. Returns one line each to show them.",
+        "inputSchema": {"type": "object", "properties": {
+            "stale": {"type": "boolean",
+                      "description": "true to go through only the facts that may be out of date; pass it when "
+                                     "the plugin's note at session start asks for this call."}}},
     },
 ]
 
@@ -575,20 +592,132 @@ def forget(arguments):
     return line
 
 
+UPDATE, RETIRE, KEEP = "update it", "retire it", "keep it as it is"
+
+
+def _ask_stale(fact, reason):
+    """The form for a fact whose anchor is gone: update, retire or keep."""
+    from facts import render
+
+    lines = ["This fact may be out of date: %s." % reason, "",
+             '"%s"' % _clip(fact["text"], 200),
+             "Added by %s on %s. Applies: %s" % (fact.get("author", "?"), fact.get("ts", "")[:10],
+                                                 render.scope_of(fact).lower()),
+             "",
+             "Update: correct the wording, and say where the code is now if it moved. Retire: the fact ends. "
+             "Keep: it holds as it is and is no longer tied to what is gone.",
+             "Decline or Escape leaves it flagged, for /facts:review."]
+    return WIRE.ask("\n".join(lines), {"type": "object", "properties": {
+        "text": {"type": "string", "title": "Fact", "description": "One sentence. Edit the wording if needed.",
+                 "default": fact["text"], "maxLength": 200},
+        "now_at": {"type": "string", "title": "Now at (optional)", "maxLength": 300,
+                   "description": "The file or folder it moved to, from the top of the project."},
+        "what": {"type": "string", "title": "What now", "description": "What to do with the fact.",
+                 "enum": [UPDATE, RETIRE, KEEP], "default": KEEP}}, "required": ["what"]})
+
+
+def _settle_stale(store, fact, session, answer):
+    """Do what the person answered about a stale fact. Returns (outcome, line): done, invalid or later."""
+    from facts import anchors, gate, secrets, store as store_module
+
+    if answer.get("action") != "accept":
+        return "later", 'Left as it is: "%s" stays marked as maybe out of date (/facts:review).' % fact["text"]
+    content = answer.get("content") if isinstance(answer.get("content"), dict) else {}
+    identity = fact["fact"]
+    if content.get("what") == RETIRE:
+        store.append("fact.retired", fact=identity, session=session or "", source="user-quote",
+                     reason=("its code is gone: %s" % (fact.get("stale_reason") or "an anchor is gone"))[:300])
+        return "done", 'Ended: "%s" (%s). It stays in the history.' % (fact["text"], identity)
+    text = content.get("text")
+    text = " ".join(text.split()) if isinstance(text, str) and text.strip() else fact["text"]
+    place = content.get("now_at")
+    place = place.strip() if isinstance(place, str) else ""
+    # An edited sentence or a new path is an update, whatever the choice says.
+    problem = None
+    if len(text) > 200:
+        problem = "the edited text has %d characters and 200 is the most" % len(text)
+    elif not gate.one_sentence(text):
+        problem = "the edited text is more than one sentence"
+    gone = anchors.dead(store, fact)
+    kept = anchors.living(store, fact)
+    move = None
+    if problem is None and place:
+        symbol = gone[0].get("symbol") if gone else None
+        place, problem = anchors.new_place(store, place, symbol)
+        if problem is None:
+            if gone:
+                move = (gone[0]["path"], place)
+            if not any(anchor["path"] == place for anchor in kept):
+                kept.append(anchors.fresh(store, place, symbol))
+    if problem is not None:
+        return "invalid", 'Not changed: %s. "%s" stays marked as maybe out of date.' % (problem, fact["text"])
+    try:
+        if text != fact["text"]:
+            store.append("fact.confirmed", fact=identity, session=session or "", source="user-quote", text=text)
+        if move is not None and move[0] != move[1]:
+            store.append("fact.anchor_moved", fact=identity, session=session or "", source="user-quote",
+                         **{"from": move[0], "to": move[1]})
+        updated = text != fact["text"] or bool(place)
+        store.append("fact.unstale", fact=identity, session=session or "", source="user-quote",
+                     reason=anchors.UPDATED if updated else anchors.KEPT, anchors=kept)
+    except secrets.SecretRefused as error:
+        return "invalid", 'Not changed: the text holds %s. "%s" stays marked as maybe out of date.' % (
+            ", ".join(error.reasons), fact["text"])
+    except store_module.InvalidEvent as error:
+        return "invalid", 'Not changed: %s. "%s" stays marked as maybe out of date.' % (error, fact["text"])
+    if updated:
+        return "done", 'Updated: "%s"%s (%s).' % (text, " now points at %s" % place if place else "", identity)
+    return "done", 'Kept: "%s" holds as it is (%s).' % (text, identity)
+
+
+def _review_stale(store, session, lines):
+    """Walk the facts whose code is gone. Returns (how many still wait, the walk was stopped)."""
+    from facts import anchors
+
+    anchors.sweep(store, session)   # the code may have come back, or been renamed, since the flag
+    stale = sorted((fact for fact in store.current() if fact.get("stale")),
+                   key=lambda fact: (fact.get("ts", ""), fact["fact"]))
+    left = len(stale)
+    for fact in stale:
+        reason = fact.get("stale_reason") or "the code it points at is gone"
+        outcome, line = _settle_stale(store, fact, session, _ask_stale(fact, reason))
+        lines.append(line)
+        if outcome == "later":
+            return left, True
+        if outcome == "done":
+            left -= 1
+    return left, False
+
+
 def review(arguments):
-    """Walk the waiting remarks, one form each. Escape stops the walk; the rest keep waiting."""
+    """Walk what waits for the person, one form each: facts whose code is gone, then the waiting
+    remarks. Escape stops the walk; the rest keep waiting."""
     from facts import gate, lifetime, pending, typed
 
     store = _store()
-    waiting = pending.items(store)
-    if not waiting:
-        return "Nothing waits for review."
+    only_stale = arguments.get("stale") is True
+    stale = [fact for fact in store.current() if fact.get("stale")]
+    waiting = [] if only_stale else pending.items(store)
+    if not waiting and not stale:
+        return "No fact is marked as out of date." if only_stale else "Nothing waits for review."
     if not WIRE.can_ask():
         return "The form cannot open here, so nothing was changed. %d waiting:\n%s" % (
-            len(waiting), "\n".join('- "%s"' % item["fact"]["text"] for item in waiting))
+            len(waiting) + len(stale), "\n".join(
+                ['- "%s" (may be out of date: %s)' % (fact["text"], fact.get("stale_reason") or "?")
+                 for fact in stale] + ['- "%s"' % item["fact"]["text"] for item in waiting]))
     session, _ = gate.find_call(store, arguments)
-    known = set(typed.normalise(fact.get("text", "")).rstrip(".") for fact in store.current())
     lines = []
+    if stale:
+        still, stopped = _review_stale(store, session, lines)
+        if still:
+            lines.append("%d fact%s may still be out of date: /facts:review." % (still, "" if still == 1 else "s"))
+        if stopped or not waiting:
+            if stopped and waiting:
+                lines.append("%d remark%s: /facts:review." % (
+                    len(waiting), " still waits" if len(waiting) == 1 else "s still wait"))
+            return "Show the person these lines as they are:\n%s" % "\n".join(
+                lines or ["No fact is out of date any more."])
+    known = set(typed.normalise(fact.get("text", "")).rstrip(".") for fact in store.current())
     left = len(waiting)
     for item in waiting:
         fact = item["fact"]

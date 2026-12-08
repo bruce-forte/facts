@@ -16,7 +16,7 @@ PENDING = "pending.jsonl"
 DECLINED = "declined.jsonl"
 FORMS = "forms"
 FORM_LIMIT = 3
-FIELDS = ("kind", "text", "quote", "reason", "matchers", "always", "lifetime", "supersedes", "evidence")
+FIELDS = ("kind", "text", "quote", "reason", "matchers", "always", "lifetime", "supersedes", "evidence", "anchors")
 
 
 def key(text):

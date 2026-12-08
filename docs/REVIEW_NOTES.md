@@ -37,3 +37,6 @@ fails, grep returns `1`
 
 - I've noticed that there is no subcommand (eg: `/facts:list`) to list all the facts, or something similar. I can instruct the agent to list them, but it would be nice to have an "official" way to do this.
 - I have to type in the `id` of the rule to allow forbidden calls once using `allow f-...`. This is bad UX, can we do better? Maybe a `/facts:allow` subcommand that gives us a list? Same stands for `block`
+- Updating things that have been moved around is a chore. Manually typing rules and paths into a Claude form is bad UX. Can we do better?
+- Staleness check should be using a small LLM (Haiku?) as opposed to symbol matching to reliably determine if a fact is outdated.
+- There are a few checks that can be automated by using a subagent, for example the `ask` lifetime can be checked by Haiku using the description to figure out if it changed. There might be others, we need to check.

@@ -35,6 +35,10 @@ ENDED = "facts plugin: these facts ended by themselves and no longer hold:"
 QUESTIONS = ("facts plugin: these facts hold until something the plugin cannot check. In your next reply, ask "
              "the person about each in one line. If one has ended, call `forget` with its id and say why; "
              "otherwise leave it and do not ask again in this session.")
+MOVED = "facts plugin: code these facts point at was renamed, and the facts were moved along:"
+STALE = ("facts plugin: these facts point at code that is gone, so they may be out of date. In your next reply, "
+         "before other work, call the plugin's `review` tool with stale: true: it asks the person in a form "
+         "whether to update, retire or keep each. Do not ask them yourself, and then go on with their request.")
 SHOWN = 5
 REMINDER = ("facts plugin: the person's last message read like a lasting rule (it says \"%s\") and `remember` "
             "was not called in this turn. If it is one, call `remember` now. If it was only about this task, "
@@ -63,7 +67,7 @@ def _context(event, text):
 
 def _recall(event, hook_event, store, session, agent=None):
     """The facts an event brings up, as injected text; each fact once per session."""
-    from facts import recall, render, strategies
+    from facts import anchors, recall, render, strategies
 
     facts = store.current()
     if not facts:
@@ -72,15 +76,26 @@ def _recall(event, hook_event, store, session, agent=None):
     seen = recall.seen(store, session, agent) if event != "SessionStart" else set()
     lines = []
     shown = []
+    notes = []
     for strategy in strategies.ALL:
         mine = [fact for fact in facts if fact.get("kind") in strategy.kinds]
         hits = [fact for fact in strategy.match(hook_event, mine) if fact["fact"] not in seen]
         hits = hits[:budget - len(shown)]
+        if hits and event != "SessionStart":
+            # Before a fact is shown: is the code it points at still there? (At session start the sweep looked.)
+            try:
+                hits, moves = anchors.look(store, session, hits)
+                notes.extend(render.moved(fact, old, new) for fact, old, new in moves)
+            except Exception as error:  # a fact is shown as it is rather than not at all
+                store.log_error("anchors", error)
         if hits:
             lines.append(strategy.render(hits, len(hits)))
             shown.extend(hits)
     recall.mark_seen(store, session, shown, agent)
-    return render.injected(event, "\n".join(lines))
+    text = render.injected(event, "\n".join(lines))
+    if notes:
+        text = _join(text, "\n".join([MOVED] + ["- %s" % note for note in notes]))
+    return text
 
 
 def _breaches(hook_event, store):
@@ -96,7 +111,7 @@ def _breaches(hook_event, store):
 
 def handle(event, payload, store):
     """Route one hook event. Returns the hook answer as a dict, or None."""
-    from facts import blocking, gate, lifetime, pending, recall, render, settings, typed
+    from facts import anchors, blocking, gate, lifetime, pending, recall, render, settings, typed
     from facts.strategies.base import Event
 
     session = payload.get("session_id") or ""
@@ -109,6 +124,11 @@ def handle(event, payload, store):
             ended, questions = lifetime.sweep(store, session, source)
         except Exception as error:  # a sweep that fails must not cost the session its facts
             store.log_error("sweep", error)
+        moved, stale = [], []
+        try:
+            moved, stale, _ = anchors.sweep(store, session)
+        except Exception as error:
+            store.log_error("anchors", error)
         store.write_facts_md()
         # A new, cleared or compacted conversation no longer holds what was shown before.
         if payload.get("source") != "resume":
@@ -118,14 +138,28 @@ def handle(event, payload, store):
         lines = [render.ended(fact, why) for fact, why in ended]
         if lines:
             text = _join(text, "\n".join([ENDED] + ["- %s" % line for line in lines]))
-        questions = lifetime.due(store, questions) if fresh and questions else []
+        if moved:
+            text = _join(text, "\n".join([MOVED] + ["- %s" % render.moved(*item) for item in moved]))
+        # One note of what was asked today, for the questions and for the facts that may be out of date.
+        due = lifetime.due(store, questions + stale) if fresh and (questions or stale) else []
+        asked = set(fact["fact"] for fact, _ in due)
+        questions = [item for item in questions if item[0]["fact"] in asked]
         if questions:
             text = _join(text, "\n".join([QUESTIONS] + [
                 '- "%s" (%s): %s' % (fact["text"], fact["fact"], question) for fact, question in questions]))
+        if [item for item in stale if item[0]["fact"] in asked]:
+            text = _join(text, "\n".join([STALE] + [
+                "- %s" % render.stale(fact, reason) for fact, reason in stale if fact["fact"] in asked]))
         answer = _context(event, text) if text else {}
         messages = ["facts plugin: %s" % line for line in lines[:SHOWN]]
         if len(lines) > SHOWN:
             messages.append("facts plugin: %d more facts ended." % (len(lines) - SHOWN))
+        messages.extend("facts plugin: %s" % render.moved(*item) for item in moved[:SHOWN])
+        if fresh:
+            messages.extend("facts plugin: %s" % render.stale(fact, reason) for fact, reason in stale[:SHOWN])
+            if stale:
+                messages.append("facts plugin: to update, retire or keep %s, answer the form or type /facts:review."
+                                % ("it" if len(stale) == 1 else "them"))
         waiting = len(pending.items(store))
         if waiting and fresh:
             messages.append("facts plugin: %d remark%s for your yes or no. Type /facts:review." % (

@@ -4,7 +4,7 @@ Design decisions and their reasons: [research/ideas-vs-requirements.md](./resear
 
 ## MVP
 
-Plan written 2026-12-06. Built so far: M0 to M5. Scope: the six acceptance rows and the no-secrets rule from [INSTRUCTIONS.md](./INSTRUCTIONS.md), one fact type handled by `RulesStrategy`. Platforms: Linux and macOS, interactive sessions, Python 3.9 or newer.
+Plan written 2026-12-06. Built so far: M0 to M7. Scope: the six acceptance rows and the no-secrets rule from [INSTRUCTIONS.md](./INSTRUCTIONS.md), one fact type handled by `RulesStrategy`. Platforms: Linux and macOS, interactive sessions, Python 3.9 or newer.
 
 ### How the work is cut
 
@@ -128,10 +128,10 @@ In the user's project, and nowhere else:
 - One-time pass when the person types `allow <fact id>`; recorded as an event. The person makes a rule hard from the start by typing `block <fact id>`. Lessons never block.
 - Demo: with the pnpm rule, make Claude run `npm install` twice. The second is blocked with the full message. Type the allow phrase; one call passes and the block returns.
 
-**M7. Noticing that the code moved.** Row: "Know when a rule stops applying", second half.
+**M7. Noticing that the code moved.** Built 2026-12-07; the owner's demo is still to be run. Row: "Know when a rule stops applying", second half.
 
-- Anchors on facts: path and optional symbol, validated when the fact is saved.
-- Sweep at SessionStart and a check before a fact is shown: an unambiguous git rename updates the anchor with a notice; path or symbol gone flags the fact stale, recalls it with a warning and opens the form (update, retire, keep); changed content adds a soft note only.
+- Anchors on facts: path and optional symbol, validated when the fact is saved. Every plain `paths` entry is an anchor by itself (owner's decision, 2026-12-07); Claude may add more.
+- Sweep at SessionStart and a check before a fact is shown: an unambiguous git rename updates the anchor with a notice; path or symbol gone flags the fact stale, recalls it with a warning and opens the form (update, retire, keep): Claude is told at session start to call `review`, once a day (owner's decision); changed content adds a soft note only.
 - Demo: move the `api/` folder with `git mv`; the rule follows. Delete a file a rule is anchored to; the next session flags it and asks.
 
 **M8. Hand-in.**

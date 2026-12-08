@@ -538,7 +538,8 @@
             "author",
             "branch",
             "source",
-            "reason"
+            "reason",
+            "anchors"
           ]
         },
         "required": [

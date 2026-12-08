@@ -78,12 +78,38 @@ def new_event_id():
     return "e-" + uuid.uuid4().hex[:16]
 
 
+def _move(state, old, new):
+    """A followed rename: the anchor and the path matchers under it go to the new place."""
+    if not old or not new:
+        return
+    anchors = [dict(anchor) for anchor in state.get("anchors") or []]
+    for anchor in anchors:
+        if anchor.get("path") == old:
+            # The anchor's commit knows the path by its first name; rename following needs that.
+            anchor.setdefault("origin", old)
+            anchor["path"] = new
+    if anchors:
+        state["anchors"] = anchors
+    matchers = state.get("matchers") or {}
+    if matchers.get("paths"):
+        moved = []
+        for entry in matchers["paths"]:
+            if entry.rstrip("/") == old:
+                entry = new + ("/" if entry.endswith("/") else "")
+            elif entry.startswith(old + "/"):
+                entry = new + entry[len(old):]
+            if entry not in moved:
+                moved.append(entry)
+        state["matchers"] = dict(matchers, paths=moved)
+
+
 def fold(events):
     """Fold events into facts: {fact id: state}.
 
     A state is the fields of the fact's `fact.added` event plus `status`
     (active, pending, retired, expired or superseded), `violations`, `promoted`
-    (also true from the second violation on) and `stale`. The order of lines in the file does not matter: events are
+    (also true from the second violation on) and `stale`.
+    The order of lines in the file does not matter: events are
     taken by time, and a fact is set up before anything that refers to it.
     """
     ordered = sorted(enumerate(events), key=lambda pair: (pair[1].get("ts", ""), pair[0]))
@@ -120,10 +146,10 @@ def fold(events):
             state.update(stale=True, stale_reason=event.get("reason"))
         elif kind == "fact.unstale":
             state["stale"] = False
+            if "anchors" in event:   # a person kept or updated the fact: these are its anchors now
+                state["anchors"] = [dict(anchor) for anchor in event["anchors"]]
         elif kind == "fact.anchor_moved":
-            for anchor in state.get("anchors") or []:
-                if anchor.get("path") == event.get("from"):
-                    anchor["path"] = event.get("to")
+            _move(state, event.get("from"), event.get("to"))
     for state in facts.values():
         # Two branches that each saw one breach merge into two, with no promotion event.
         if state["violations"] >= 2:

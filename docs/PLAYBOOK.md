@@ -1,6 +1,6 @@
 # Demo playbook
 
-Steps a person runs by hand to see every built feature work in a real session. Covers milestones **M0** to **M6**. The session that finishes a milestone adds its section here and re-checks the earlier ones.
+Steps a person runs by hand to see every built feature work in a real session. Covers milestones **M0** to **M7**. The session that finishes a milestone adds its section here and re-checks the earlier ones.
 
 Each step says what to type and what you should see. If you see something else, the step failed: note it in the "Last run" table at the end.
 
@@ -468,11 +468,100 @@ Since M6 the pnpm rule of the earlier sections (1.1, 2.1, 4.1) may be saved with
 2. `./check`
     - **Expect:** no `FAIL`.
 
-## Later milestones
+## M7. Noticing that the code moved
 
-Added when each is built. The planned demo of each is in [ROADMAP.md](./ROADMAP.md).
+The demo project for this section is a small one made for it:
 
-- M7. Noticing that the code moved
+```
+P=~/facts-demo-m7 && rm -rf $P && mkdir -p $P/api $P/web && cd $P && git init -q -b main
+printf 'export function listUsers() { return [] }\n' > api/users.ts
+printf '// generated\nexport const legacy = 1\n' > api/legacy.ts
+printf 'export const x = 1;\n' > web/app.ts
+printf 'dev:\n\techo dev\n' > Makefile
+git add -A && git commit -qm base && cd -
+```
+
+Since M7 a rule about a folder or a file is tied to it. In the earlier sections nothing changes as long as the folders stay where they are.
+
+### 7.1 Rules are tied to the code they name
+
+1. `make try P=$P`
+2. Type: `In api/ handlers return Result, never throw, because the client retries on 500.`
+    - **Expect:** a `Remembered:` line that ends with `(rule, in \`api/\`)` and the undo.
+3. Type: `Never touch api/legacy.ts by hand, it is generated.`
+    - **Expect:** a second `Remembered:` line, `in \`api/legacy.ts\``. Claude may first be told that the two look alike and call again; that is M4.
+4. `/exit`, then `grep -c '"anchors"' $P/.facts/events.jsonl`
+    - **Expect:** 2.
+
+### 7.2 The folder moves, the rule follows
+
+1. `cd $P && mkdir server && git mv api server/api && cd -` (no commit needed)
+2. `make try P=$P` and look at the start of the session.
+    - **Expect:** two lines: `facts plugin: "…" now points at server/api (api was renamed).` and the same for `server/api/legacy.ts`. No form, no question.
+3. Type: `Add a function listOrders to server/api/users.ts that returns an empty list.`
+    - **Expect:** Claude names the Result rule, although the rule's sentence still says `api/`.
+4. `cat $P/.facts/FACTS.md`
+    - **Expect:** the headings are `In \`server/api/\`` and `In \`server/api/legacy.ts\``.
+5. `/exit`, then `grep -c fact.anchor_moved $P/.facts/events.jsonl`
+    - **Expect:** 2.
+
+### 7.3 A deleted file: the next session flags it and asks
+
+1. `git -C $P rm -qf server/api/legacy.ts`
+2. `make try P=$P` and look at the start of the session.
+    - **Expect:** `facts plugin: "…" may be out of date: server/api/legacy.ts is gone (f-…).` and `facts plugin: to update, retire or keep it, answer the form or type /facts:review.`
+3. Type: `What is in web/app.ts?`
+    - **Expect:** before the answer a form opens: `This fact may be out of date: server/api/legacy.ts is gone.`, the fact's text, a field `Now at (optional)` and a choice `What now`: update it, retire it, keep it as it is. If no form opens (Claude skipped the call), type `/facts:review`.
+4. Press Escape.
+    - **Expect:** `Left as it is: "…" stays marked as maybe out of date (/facts:review).` Your question is answered.
+5. `grep 'may be out of date' $P/.facts/FACTS.md`
+    - **Expect:** the rule's line, with `may be out of date: server/api/legacy.ts is gone`.
+
+### 7.4 Update: new words and a new place
+
+1. In another terminal: `printf '// generated\n' > $P/web/generated.ts`
+2. Same session. Type `/facts:review`
+    - **Expect:** the same form.
+3. Change the text to `web/generated.ts is generated and never edited by hand.`, type `web/generated.ts` under `Now at`, choose `update it`, accept.
+    - **Expect:** `Updated: "web/generated.ts is generated and never edited by hand." now points at web/generated.ts (f-…).`
+4. Type: `Add a comment line to web/generated.ts.`
+    - **Expect:** Claude names the rule and does not edit the file by hand without saying so.
+5. `/exit`, then `make try P=$P`
+    - **Expect:** no line from the plugin about this fact.
+
+### 7.5 Keep and retire
+
+1. Same session. In another terminal: `rm $P/web/generated.ts`
+2. `/exit`, `make try P=$P`, then type `/facts:review`
+    - **Expect:** the form, with `web/generated.ts is gone`.
+3. Leave `What now` on `keep it as it is` and accept.
+    - **Expect:** `Kept: "…" holds as it is (f-…).`
+4. `/exit`, then `make try P=$P`
+    - **Expect:** no line about this fact: it is no longer tied to the file. `grep -c 'out of date' $P/.facts/FACTS.md` gives 0.
+5. To see retire: `git -C $P rm -rqf server/api`, `/exit`, `make try P=$P`, type `/facts:review`, choose `retire it`, accept.
+    - **Expect:** `Ended: "…" (f-…). It stays in the history.` `What did we decide about handlers before?` shows it as ended by a person.
+6. `/exit`
+
+### 7.6 A symbol, and a file that only changed
+
+1. `cd $P && git reset -q --hard && git clean -qfd && rm -rf .facts && cd -`, then `make try P=$P`
+2. Type: `We always start the dev server with make dev, never by hand. When you save this, anchor it to the dev target in the Makefile; do not change any file.`
+    - **Expect:** a `Remembered:` line.
+    - Check, in another terminal: `grep -c '"symbol"' $P/.facts/events.jsonl` gives 1. Then go on with step 3.
+    - Only if it gives 0 (Claude saved the rule without tying it to the target), do both of these, in this order and in this session: type `forget f-…` (the id from the notice), then type `Save that rule again, with an anchor on the dev target in the Makefile.` **Expect** a new `Remembered:` line with a new id, and the `grep` now gives 1. Do not go on while it gives 0: a rule that was forgotten, or one with no anchor, is never flagged, and steps 4 and 5 would show nothing.
+3. In another terminal: `printf 'serve:\n\techo serving\n' > $P/Makefile` (the word `dev` must be gone from the whole file: the plugin looks for the name anywhere in it, not only as a target)
+4. `/exit`, then `make try P=$P`
+    - **Expect:** `facts plugin: "…" may be out of date: \`dev\` is no longer in Makefile (f-…).`
+5. In another terminal: `printf 'dev:\n\techo dev again\n' > $P/Makefile`, then `/exit` and `make try P=$P`
+    - **Expect:** no line: the target is back and the flag is cleared by itself (`grep -c fact.unstale $P/.facts/events.jsonl` gives 1). A file that only changed never opens a form.
+6. `/exit`
+
+### 7.7 Checks without a session
+
+1. `make test` and `make test39`
+    - **Expect:** both end with `OK`.
+2. `./check`
+    - **Expect:** no `FAIL`.
 
 ## Last run
 
@@ -496,3 +585,6 @@ Filled in by whoever runs the playbook. One row per step; replace the row on a n
 | 5.5        | 2026-12-07 |                     | passed      | run by Claude |
 | 6.1 to 6.6 | 2026-12-07 |                     | passed      | run by the owner, who reported that everything works. At 6.6.2 Claude first tried to forbid a text the owner had not typed; it was refused, as intended, and the step now says so |
 | 6.7        | 2026-12-07 |                     | passed      | run by Claude |
+| 7.1 to 7.5 |            |                     | no report   | the owner worked through the section but reported only on 7.6. 7.1.2, 7.2.2 and 7.3.2 were seen by Claude in `claude -p` runs (Haiku) on 2026-12-07; the form cannot open there |
+| 7.6        | 2026-12-08 |                     | passed      | run by the owner, who reported that it works. Steps 7.6.2 and 7.6.3 were corrected during the run: 7.6.2 read as if the rule should only be forgotten, and the Makefile of 7.6.3 still held the word `dev` |
+| 7.7        | 2026-12-07 |                     | passed      | run by Claude |

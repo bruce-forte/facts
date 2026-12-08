@@ -6,7 +6,7 @@ It is an entry for the "Never say it twice" challenge. The brief is in [docs/INS
 
 ## Status
 
-Work in progress. Built so far (milestones M0 to M6):
+Work in progress. Built so far (milestones M0 to M7):
 
 - **Remembering.** When you state a lasting rule or decision in your own words ("we use pnpm, never npm"), Claude saves it through the plugin's `remember` tool and shows a one-line notice with an undo. The plugin checks the quote against what you typed in the session: words you did not type, pasted text and anything a subagent says are refused.
 - **Bringing back.** In a later session the fact returns by itself, with who said it, when and why: always-on facts at session start, the others when your request, a file or a command matches. A rule about `api/` comes up when work touches `api/` and nowhere else. Each fact is shown once per session, at most two per event.
@@ -22,7 +22,7 @@ Work in progress. Built so far (milestones M0 to M6):
 
 - **From reminder to block.** When you name what must not happen ("never npm", "never use console.log in `web/`"), the rule carries it as forbidden: a command, or a text in what Claude writes to a file. The first call that breaks the rule goes through with a reminder; the second, in any session, is stopped before it runs, and so is every later one. The message says what was stopped, the rule, who added it, when and why, and how to lift it. Only you can: type `allow f-…` (the rule's id) for one call, or ask to forget the rule. Type `block f-…` to make a rule stop the first breach too. Both phrases are read from what you type, never taken from Claude. A rule that names nothing forbidden, and every lesson, can remind but never block. Text written through a shell command is not checked.
 
-Not built yet: noticing that code moved.
+- **Noticing that the code moved.** A rule about a folder or a file is tied to it, and Claude can tie a rule to a name in a file as well (the `dev` target of the Makefile). When git shows that the path was renamed, the rule follows by itself and says so in one line. When the path, or the name, is gone, the rule is marked "may be out of date", still brought up with that warning, and a form asks you once a day: update it (new wording, new place), retire it, or keep it as it is. A file that only changed never asks; the rule then carries a short note when it is shown. A move that git does not know of (a plain `mv` with nothing staged) is not followed: the form's "Now at" field is for that.
 
 ## Install
 

@@ -10,6 +10,7 @@ import json
 import os
 import re
 
+from . import anchors
 from . import lessons
 from . import lifetime
 from . import recall
@@ -379,7 +380,7 @@ def _cited(candidate, context, text):
 def admit(candidate, context):
     """Decide about a candidate fact.
 
-    `candidate`: text, kind, quote, reason, lifetime, matchers, always, supersedes, evidence, as Claude
+    `candidate`: text, kind, quote, reason, lifetime, matchers, always, supersedes, evidence, anchors, as Claude
     supplied them.
     `context`: `typed` (texts of the session), `facts` (current facts), `files`
     (project files), `agent` (the call came from a subagent), `store` (to check a
@@ -472,6 +473,9 @@ def admit(candidate, context):
         if named:
             return refuse("The person named %s, which is in this project. Put it in matchers.paths, so the "
                           "fact comes up there and not elsewhere." % ", ".join("`%s`" % path for path in named))
+    anchored, hint = anchors.make(candidate.get("anchors"), matchers.get("paths"), context.get("store"))
+    if hint:
+        return refuse(hint)
     reason = " ".join((candidate.get("reason") or "").split())[:300]
     if not reason and stated_reason(quote):
         return refuse("The person said why (%r is in the quote). Pass that in `reason`, in their words."
@@ -507,6 +511,8 @@ def admit(candidate, context):
         stored["matchers"] = matchers
     if always:
         stored["always"] = True
+    if anchored:
+        stored["anchors"] = anchored
     if context.get("agent"):
         # Nothing is saved on a subagent's word: the person looks at it first.
         return Decision("pending", source=source, fact=stored, cited=cited)

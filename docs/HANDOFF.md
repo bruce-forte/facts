@@ -1,15 +1,15 @@
 # Handoff
 
-Updated 2026-12-07, at the end of the M6 session. M6 is finished and committed. Each milestone is built in a fresh session; the session that finishes a milestone rewrites the "State" and "Notes from the last session" sections of this file.
+Updated 2026-12-08, at the end of the M7 session. M7 is built, tested and committed; the owner ran its demo and reported that step 7.6 works. Each milestone is built in a fresh session; the session that finishes a milestone rewrites the "State" and "Notes from the last session" sections of this file.
 
 ## State
 
-- **Next: milestone M7** in [ROADMAP.md](./ROADMAP.md).
-- Built: M0 to M6. M6 added to `solution/`: `facts/blocking.py` (what breaks a rule, the count, the deny text, the pass, the two typed phrases), `forbid_commands` in the event schema, `check_forbid` and `in_words` in `gate.py`, `RulesStrategy.enforce`, the deny branch of PreToolUse and the phrase branch of UserPromptSubmit in `dispatcher.py`, the two new matchers in the `remember` schema and the guard in `forget` (`server.py`), the `forbids` note and the notice ending in `render.py`, `last_violation`, `promoted_by` and "two violations count as promoted" in the fold. New tests: `tests/test_blocking.py`. 266 tests pass on Python 3.14 and 3.9.
-- M6 was tried by Claude with `claude -p` (Haiku) in a scratch git project, with the flags of `try-plugin`, four runs: "We use pnpm in this project, never npm." was saved with `forbid_commands: [npm]` (and `commands: [pnpm, npm]`); `npm --version` went through with a reminder and one `fact.violated`; in the next run it was stopped (`fact.violated`, `fact.promoted`) and Claude told the person the allow phrase; "allow f-… - run npm --version once and then a second time" let the first through and stopped the second (`fact.allowed_once`).
-- The M6 demo passed: the owner ran the playbook section on 2026-12-07 and reported that everything works. One question came up at step 6.6.2: Claude first tried to forbid `export default`, which the owner had not typed; the call was refused and the rule saved without it. That is the intended behaviour, and the step now says so. Which lines the owner saw at each step was not reported.
+- **Next: milestone M8**, the hand-in, in [ROADMAP.md](./ROADMAP.md).
+- Built: M0 to M7. M7 added to `solution/`: `facts/anchors.py` (making anchors, what is gone, rename following, the sweep, the check before a fact is shown), `anchors` in the `remember` schema and in `gate.admit`, the anchor sweep and the two notes (`MOVED`, `STALE`) in `dispatcher.py`, the stale form and `review` with `stale` in `server.py`, `_move` in the fold (`store.py`), `anchors` on `fact.unstale` in the event schema, `render.moved`, `render.stale` and the two notes on a fact's line. New tests: `tests/test_anchors.py`. 294 tests pass on Python 3.14 and 3.9.
+- M7 was tried by Claude with `claude -p` (Haiku) in a scratch git project, with the flags of `try-plugin`, three runs: the `api/` rule and a rule on `api/legacy.ts` were saved with one anchor each; after `git mv api server/api` (not committed) the next start wrote two `fact.anchor_moved`, showed both lines, and `FACTS.md` listed the rules under `server/api/`; after the file was removed the start wrote `fact.stale`, and Claude called `review` with `stale: true` before answering (the form cannot open under `-p`, so the answer was "left as it is").
+- The owner ran the M7 demo on 2026-12-07 and 2026-12-08 and reported that 7.6 (the stale form) works; there is no report on 7.1 to 7.5. Two playbook steps were wrong and were corrected during the run (7.6.2, 7.6.3); the plugin was right both times.
 - `./check`: no FAIL.
-- M6 is committed on `main`, not pushed. Before any later commit run `trail check`.
+- M7 is committed (the owner asked on 2026-12-08). The owner added two notes on M7 to `REVIEW_NOTES.md` (the form for moved things is a chore; staleness by a small model instead of the word search): not acted on, they wait for the owner's word.
 - [REVIEW_NOTES.md](./REVIEW_NOTES.md) holds the owner's notes: two from M1 with empty resolutions, one from M3 on the wording "for good", the M5 note on step 5.1.4 (settled), and a wish under "Misc" for a command that lists the facts, such as `/facts:list`. Do not act on them unasked.
 - A helper agent wrote `.worklog/2026-12-07T082809Z-userconfig-docs-facts.md` although only the main conversation keeps the log. It was left in place, because entries are never deleted.
 
@@ -18,7 +18,7 @@ Updated 2026-12-07, at the end of the M6 session. M6 is finished and committed. 
 1. [INSTRUCTIONS.md](./INSTRUCTIONS.md): the challenge and its acceptance rows.
 2. [DESIGN.md](./DESIGN.md): the design as it stands. Build from this.
 3. [ROADMAP.md](./ROADMAP.md): your milestone, its demo, and the rules that hold in every milestone.
-4. `solution/facts/dispatcher.py` (where the hook events arrive), `gate.py`, `server.py`, `store.py` and `lifetime.py` (the sweep at session start, which M7 extends). M7 needs `anchors` on `remember`, `fact.stale`, `fact.unstale` and `fact.anchor_moved`. `store.py` is the only writer.
+4. `solution/facts/dispatcher.py` (where the hook events arrive), `gate.py`, `server.py`, `store.py`, `lifetime.py` and `anchors.py`. `store.py` is the only writer. M8 writes no plugin code unless the demos find a fault: it is the README, the full run of the playbook, and the macOS check.
 5. [`prototypes/probe/`](../prototypes/probe/): working hook wiring, hook outputs and a standard-library MCP server with an elicitation form. Copy the mechanics, not the logging.
 
 Read the research files in `docs/research/` only when you need the reason behind a decision or a platform detail. `ideas-vs-requirements.md` is the index; `prototype-results.md` lists what was verified and what was not.
@@ -47,6 +47,7 @@ Read the research files in `docs/research/` only when you need the reason behind
 - Start hooks with `sh run.sh`, not `run.sh`: an install can lose the executable bit.
 - A `claude -p` run started from inside a Claude Code session has `CLAUDE_CODE_LAUNCHED_BY_SESSION_IDS` in its environment. Its value is a session id, which every event carries, so the secret check refused every fact until names ending in `SESSION_ID(S)` were exempted. If a live run refuses everything with "a value from this project's env files or environment", look for a variable of this sort first.
 - The MCP server lives through `/clear`, and is never told the session id. It learns it from the note the PreToolUse hook leaves for each call (`gate.note_call`, `gate.find_call`). Any new tool gets this for free as long as its name starts with `mcp__plugin_facts_`.
+- The same guard refuses a shell command that holds the git command for removing untracked files, also inside a heredoc that only writes it into a document. Write such a line with the file tool.
 - **A short paste looks typed.** The owner found (REVIEW_NOTES.md, "Paste Discrepancy") that Claude Code wraps a paste in `<pasted_content>` only above some length, the point where the prompt box shows "Pasted X lines". Below it the pasted words arrive as plain prompt text, and `typed.py` cannot tell them from typed ones, so a quote from a short paste verifies. The threshold was not measured. Playbook step 1.4.2 pastes one short sentence and so does not show what it claims; it needs a longer paste. Not fixed, on the owner's word.
 - A trial with `claude -p` needs `< /dev/null`, or it waits three seconds for stdin and prints a warning.
 - **Plugin settings reach hooks only.** Claude Code sets `CLAUDE_PLUGIN_OPTION_<KEY>` for hook processes, not for the MCP server (documented; `${user_config.KEY}` in `.mcp.json` was not tried, because nobody knows what it becomes under `--plugin-dir`). The PreToolUse hook therefore writes the settings into the call note, and the server reads them with `gate.call_settings`. Under `--plugin-dir` no settings dialog appears; a variable set in the shell that starts Claude Code does reach the hooks (seen in a live run), which is how the playbook tries the setting.
@@ -77,52 +78,53 @@ Read the research files in `docs/research/` only when you need the reason behind
 
 ## Notes from the last session
 
-The M6 session (2026-12-07) put four questions to the owner, one at a time, and then one list of five smaller points; the owner took the recommended answer each time. All of it is in `DESIGN.md` ("Matchers", "Blocking"):
+The M7 session (2026-12-07) put three questions to the owner, one at a time; the owner took the recommended answer each time. All of it is in `DESIGN.md` ("Staleness"):
 
-- **What counts as a violation**: only what a rule explicitly forbids (`forbid_commands`, `forbid`), and each entry must stand in the person's quote. A `commands` or `paths` hit only reminds. Reason: Claude saves the pnpm rule with `commands: [pnpm, npm]`, as the live run showed again, and "every commands hit" would block pnpm.
-- **Lessons never block.** The gate refuses a lesson that forbids something, and `enforce` skips lessons.
-- **The count is shared** through the committed log, as designed. Two events per rule at most, plus one per `allow`.
-- **Hard from the start**: only by the person typing `block <fact id>`. `remember` has no `enforcement` field.
-- The list: one pass per `allow`, for the next breaching call in this session; `fact.violated` then `fact.violated` + `fact.promoted`, nothing after; no field for the usual alternative; subagents count and are stopped; forbidden text is checked in the file tools, not in Bash.
+- **Plain `paths` entries are anchors**, made by the plugin; Claude may add more, with a symbol. So the rules of M1 follow a move as they are saved.
+- **Claude opens the form**: at a fresh start it is told to call `review` with `stale: true`, once per day and fact; the person sees a line at every fresh start.
+- **The form's answers**: update (new words, new place), retire, keep (the dead anchor is dropped for good). Decline and Escape leave the flag.
 
 Choices made while building, not asked:
 
-- **A forbidden command is also added to `commands`**, so the rule comes up at the prompt and look-alikes find it.
-- **Forbidden text**: at least three characters; case-sensitive in the file, case-insensitive against the quote; not inside a longer name; an Edit counts only when it adds an occurrence; files outside the project and `.facts/` are not checked.
-- **Two violations count as promoted** in the fold even with no `fact.promoted` line, for two branches that each saw one.
-- **`forget` on a blocking rule** is refused unless the person typed forget, drop, remove, retire, delete, undo or lift in this session. A loose guard against Claude ending the rule to get past it.
-- **A replacement does not inherit** what the old fact forbade ("we moved to bun" does not forbid npm).
-- **The phrases** are found anywhere in typed text, not right after a negation. `allow` on a rule that does not block yet also gives a pass: that call is then not counted.
-- **A promoted rule is never demoted**; ending or replacing it is the way out.
-- **The person gets a line** (`systemMessage`) on a reminder, a deny, a used pass and each phrase.
-- The server's `instructions` string was not changed (1989 of 2000). What Claude needs is in the descriptions of the two matchers.
+- **Rename following compares the anchor's commit with the working tree**, not with HEAD, so `git mv` counts before the commit. The fold keeps the anchor's first path as `origin` (in the folded state only, not in any event), because the diff knows the path by the name it had at that commit; a second move is found through it.
+- **A folder with no file in it counts as gone.** `git mv` of each file leaves the empty folder behind, and git does not know it.
+- **A folder is followed only when every renamed file under it went the same way.** Deleted files are ignored; a split is not followed.
+- **The hash of a folder is never compared**; the schema needs a hash, so it is one of the folder's name. The soft "changed" note is for a file anchor without a symbol, and is never written to `FACTS.md` or the log.
+- **`fact.unstale` carries `anchors`** when a person answered: the full list the fact has from then on, made fresh (new hash, new commit). This is the one schema change.
+- **The form's default is "keep it as it is"**, and an edited text or a filled "Now at" counts as an update anyway. Retire through the form also ends a rule that blocks, with no typed word: the answer is the person's own.
+- **The unsolicited stale form does not count** towards the three forms per session.
+- **`review` sweeps the anchors again** before asking, so a restored file clears the flag without a form.
+- The server's `instructions` string was not changed (1989 of 2000). Claude learns of `anchors` from the parameter's description and of `review` with `stale` from the note at session start.
 
 Open points for the owner:
 
 - The notes in [REVIEW_NOTES.md](./REVIEW_NOTES.md).
-- "Leave `pricing/` alone" cannot block: there is no "do not edit under this path" matcher. It would be the natural third kind of forbid.
-- A forbidden entry only has to stand in the quote. "We use pnpm, never npm" lets Claude forbid `pnpm` as well; nothing mechanical tells the two apart. The first breach is only a reminder, and the save notice shows what is forbidden.
-- Forbidden text written through Bash (`echo … >`, `sed -i`) is not seen. `npx`, a script or a Makefile target that calls the forbidden command is not seen either; the deny text asks Claude not to do that.
-- Every violation and every `allow` is a line in the committed log.
+- A followed rename does not change the fact's sentence: "In api/ handlers …" then applies in `server/api/`. The form's update is the way to reword it, and it only opens for a fact that is flagged.
+- Switching to a branch where an anchored file does not exist flags the fact (one `fact.stale` line in the committed log), and switching back clears it (one `fact.unstale`). Nothing is lost, the log grows.
+- A fact saved before M7 has no anchors and is never judged.
+- `until-path-gone` lifetimes are not moved by a followed rename.
+- A plain `mv` with nothing staged is not followed; the fact is flagged and "Now at" is for that.
+- Haiku added no anchor with a symbol in the trial (no rule there asked for one). Playbook step 7.6 has a fallback sentence.
+- Kept from M6: "Leave `pricing/` alone" cannot block; a forbidden entry only has to stand in the quote; forbidden text through Bash is not seen; every violation and `allow` is a line in the log.
 - Kept from M5: marks of failure are English only; a shell edit is not seen as an edit; nobody confirms the wording of a strong-evidence lesson; later successes of a lesson are not counted; failures in a subagent are not watched.
 - Kept from M4: two sessions at once in one checkout; a look-alike costs one more call; `none` to a real contradiction; a replaced fact comes back only by forgetting its replacement; squash merges; `forget` writes source `inferred`.
 
-Not verified in M6:
+Not verified in M7:
 
-- The owner's demo covered `block <id>`, forbidden text and the lines for the person (steps 6.2 to 6.5 expect them) and was reported as working; the exact lines were not reported back.
-- The input shape of MultiEdit and NotebookEdit (`edits[].new_string`, `new_source`) was taken from memory, not from a live call.
-- Models other than Haiku.
-- Kept from M5: the form for a lesson in a live session; whether the nudge is noise.
+- The stale form in a live session: how the three fields are drawn, and what an untouched `What now` sends back (the code takes a missing choice as keep).
+- Whether Claude reliably calls `review` first when told at session start; one Haiku run did.
+- Rename following in a large repository: the diff has the 3 second limit of every git call, and when it fails the fact is flagged, not followed.
+- A shallow clone that lacks the anchor's commit: the diff fails, so the fact is flagged when its path is gone.
+- Kept from M6: the input shape of MultiEdit and NotebookEdit; models other than Haiku.
 
-For M7:
+For M8:
 
-- `anchors` is in the event schema and not in the `remember` schema or the gate. `fact.stale`, `fact.unstale` and `fact.anchor_moved` are in the schema and the fold; nothing writes them. `render.fact_line` already says "may be out of date" for a stale fact.
-- The sweep in `lifetime.py` runs at SessionStart and is the place for the anchor check; "before a fact is shown" means `_recall` in the dispatcher.
-- A followed rename should also move the fact's `paths` matchers, or the rule stops coming up in the moved folder; the roadmap demo (`git mv api/`) depends on it. Whether `paths` are themselves the anchors is a question for the owner.
-- The form for a stale fact (update, retire, keep) joins `/facts:review`.
+- The README has a paragraph per milestone under "Status"; M8 turns it into the hand-in README (every file written and where, no network calls, the Python requirement, the vendored package and its licence, credit to Trail).
+- Run the playbook M0 to M7 in order on one real project from an empty `.facts/`; the "Last run" table has no report for 7.1 to 7.5.
 
 Kept from earlier sessions, still true:
 
+- The M6 choices (what counts as a violation, lessons never block, the shared count, `block <id>`, one pass per `allow`, forbidden text rules, `forget` on a blocking rule, a replacement does not inherit what was forbidden) are in `DESIGN.md` under "Matchers" and "Blocking".
 - The M5 choices (what a check is, evidence in the session folder, the plugin adds a lesson's matchers, the sentence names the passing program, the window of 20 calls, hidden exit codes read from output, `Learned:`) are in `DESIGN.md` under "Lessons from failures".
 - The M4 choices (what looks alike, the look-alike answer as an error result, `list` with `history`, the form's `Replaces:` line, the sweep's second look) are in `DESIGN.md` under "Replacing a fact".
 - `Store.append(type, fact=..., session=..., source=..., **fields)` is the only way to add an event; `Store.write_local`, `Store.delete_local` and `Store.session_file` are for everything under `local/`. Both writers raise `secrets.SecretRefused` (reasons, never the value) and `append` raises `InvalidEvent`.
