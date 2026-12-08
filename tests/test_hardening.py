@@ -9,7 +9,7 @@ import random
 import unittest
 
 import helper
-from facts import dispatcher, lessons, render, secrets, store
+from facts import dispatcher, lessons, lifetime, render, secrets, store
 
 FACT = "f-0000000a"
 OTHER = "f-0000000b"
@@ -94,12 +94,13 @@ class Taken(unittest.TestCase):
 
     def test_a_fact_id_the_store_could_not_write_drops_the_line(self):
         # No event could be written about it: it could never be ended.
-        for identity in ("F-1", "f-1", "f-0000000g", "../x"):
+        for identity in ("F-1", "f-1", "f-0000000g", "../x", "f-12345678\n"):
             self.assertIsNone(self.take(fact=identity), identity)
 
     def test_only_the_unusable_part_of_matchers_and_anchors_is_dropped(self):
         made = self.take(matchers={"commands": ["npm"], "regex": {"x": 1}, "paths": [5]},
-                         anchors=[{"path": "api", "line": 12, "hash": "0a"}, {"symbol": "x"}, "api", {"path": ""}])
+                         anchors=[{"path": "api", "line": 12, "hash": "0a"}, {"symbol": "x"}, "api", {"path": ""},
+                                  {"path": "/dev/zero"}, {"path": "../other"}, {"path": "-x"}])
         self.assertEqual((made["matchers"], made["anchors"]), ({"commands": ["npm"]}, [{"path": "api", "hash": "0a"}]))
 
     def test_nothing_from_a_line_reaches_git_as_an_option(self):
@@ -107,7 +108,7 @@ class Taken(unittest.TestCase):
                          lifetime={"type": "until-branch-merged", "value": "main", "at": "--output=x"})
         self.assertEqual((made["anchors"], made["lifetime"]),
                          ([{"path": "api"}], {"type": "until-branch-merged", "value": "main"}))
-        for value in ("--output=x", "-p", "HEAD", "abc123", "", None, 5):
+        for value in ("--output=x", "-p", "HEAD", "abc123", "abc1234\n", "", None, 5):
             self.assertFalse(store.is_commit(value), value)
         self.assertTrue(store.is_commit("abc1234"))
 
@@ -155,6 +156,24 @@ class LogAsItArrives(helper.ProjectCase):
     def test_two_facts_that_replace_each_other_do_not_both_vanish(self):
         self.more(event("fact.added", 0, FACT, supersedes=OTHER), event("fact.added", 1, OTHER, supersedes=FACT))
         self.assertEqual([state["fact"] for state in self.store().current()], [FACT])
+
+    def test_three_facts_that_replace_each_other_in_a_circle_do_not_all_vanish(self):
+        third = "f-0000000c"
+        self.more(event("fact.added", 0, FACT, supersedes=OTHER), event("fact.added", 1, OTHER, supersedes=third),
+                  event("fact.added", 2, third, supersedes=FACT))
+        self.assertEqual([state["fact"] for state in self.store().current()], [FACT])
+        # A plain chain is still a chain: the newest stands.
+        self.put(os.path.join(".facts", "events.jsonl"), "")
+        self.more(event("fact.added", 0, FACT), event("fact.added", 1, OTHER, supersedes=FACT),
+                  event("fact.added", 2, third, supersedes=OTHER))
+        self.assertEqual([state["fact"] for state in self.store().current()], [third])
+
+    def test_a_file_with_no_end_is_not_read_to_the_end(self):
+        from facts import anchors
+        if os.path.exists("/dev/zero"):
+            self.assertIsNone(anchors._read("/dev/zero"))
+            self.assertIsNone(lifetime._in_file("/dev/zero", "x"))
+        self.assertEqual(anchors.living(self.store(), {"anchors": [{"path": "/dev/zero"}, {"path": "../x"}]}), [])
 
     def test_a_line_that_stands_twice_counts_once(self):
         self.add(matchers={"commands": ["npm"], "forbid_commands": ["npm"]})
@@ -216,6 +235,7 @@ class LogAsItArrives(helper.ProjectCase):
             '"text": "We use pnpm, never npm.", ', "").encode("utf-8"))
         made = self.store().append("fact.retired", fact=FACT, reason="x")
         self.assertIn(made["id"], self.read(".facts", "events.jsonl"))
+        self.assertIn("bad ? here", self.read(".facts", "FACTS.md"))   # the list is still made
         self.assertEqual([name for name in os.listdir(self.path(".facts")) if name.endswith(".tmp")], [])
 
 

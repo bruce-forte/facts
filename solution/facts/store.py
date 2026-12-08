@@ -2,7 +2,8 @@
 
 Everything the plugin writes goes through `Store._write`, which runs the secret
 check first. Events are also checked against `schema/events.schema.json`. No
-other module opens a file for writing.
+other module opens a file for writing. The one file not written that way is the
+empty lock file of `Store.locked`.
 
 The log `events.jsonl` is append-only; the current facts are a fold of it.
 """
@@ -87,7 +88,7 @@ class UnreadableLines(Exception):
 
 def is_commit(value):
     """Is this a commit id, and nothing git could take for an option?"""
-    return isinstance(value, str) and _COMMIT.match(value) is not None
+    return isinstance(value, str) and _COMMIT.fullmatch(value) is not None
 
 
 def _texts(value):
@@ -95,8 +96,8 @@ def _texts(value):
 
 
 def _anchor(value):
-    """An anchor with the parts the plugin can use, or None without a path."""
-    if not isinstance(value, dict) or not isinstance(value.get("path"), str) or not value["path"]:
+    """An anchor with the parts the plugin can use, or None without a path inside the project."""
+    if not isinstance(value, dict) or not isinstance(value.get("path"), str) or not typed.inside(value["path"]):
         return None
     return dict((name, item) for name, item in value.items()
                 if isinstance(item, str) and (name != "commit" or is_commit(item)))
@@ -121,7 +122,7 @@ def taken(event):
     if any(not event.get(name) for name in _NEEDED.get(kind, ("fact",) if kind.startswith("fact.") else ())):
         return None
     # The plugin cannot write an event about a fact with another kind of id: such a fact could never be ended.
-    if "fact" in event and not _FACT_ID.match(event["fact"]):
+    if "fact" in event and not _FACT_ID.fullmatch(event["fact"]):
         return None
     if event.get("tier", TIERS[0]) not in TIERS or not isinstance(event.get("always", False), bool):
         return None
@@ -230,10 +231,38 @@ def fold(events):
     for state in sorted(facts.values(), key=lambda item: item["ts"]):
         old = facts.get(state.get("supersedes"))
         if old is not None and old is not state and state["status"] in ("active", "superseded"):
-            # Two facts that each replace the other: the first one stands, or neither could be seen or ended.
-            if old["status"] in ("active", "pending") and state.get("superseded_by") != old["fact"]:
+            # Facts that replace each other in a circle: the first one stands, or none could be seen or ended.
+            if old["status"] in ("active", "pending") and not _replaced_through(facts, state, old):
                 old.update(status="superseded", superseded_by=state["fact"])
     return facts
+
+
+def _replaced_through(facts, state, old):
+    """Was `state` replaced by `old`, directly or through the facts in between?"""
+    seen = set()
+    while state is not None and state["fact"] not in seen:
+        seen.add(state["fact"])
+        if state.get("superseded_by") == old["fact"]:
+            return True
+        state = facts.get(state.get("superseded_by"))
+    return False
+
+
+def _flock(handle, wait):
+    """Take the lock on an open file, trying for `wait` seconds. False when it could not be had."""
+    try:
+        import fcntl
+    except ImportError:
+        return False
+    give_up = time.time() + wait
+    while True:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return True
+        except OSError:
+            if time.time() >= give_up:
+                return False
+            time.sleep(0.01)
 
 
 class Store(object):
@@ -248,7 +277,7 @@ class Store(object):
     # ---- the one write function -------------------------------------------
 
     def _write(self, name, text, append=False):
-        """Write `text` to `.facts/<name>`. The only place a file is opened for writing."""
+        """Write `text` to `.facts/<name>`. The only place a file with anything in it is written."""
         path = os.path.normpath(os.path.join(self.root, name))
         if not path.startswith(self.root + os.sep):
             raise ValueError("not inside %s: %s" % (FOLDER, name))
@@ -277,24 +306,16 @@ class Store(object):
         Claude Code starts one hook process per tool call, and the calls of a batch run together:
         without this each reads the log before any has written. The lock is for this checkout, and
         the system drops it when the process ends. A step that cannot have it in time runs all the
-        same: the plugin never stops work.
+        same, since the plugin never stops work; that is noted in the error log.
         """
         handle = None
         try:
-            import fcntl
             self._set_up(shared=False)
             os.makedirs(os.path.join(self.root, "local"), exist_ok=True)
             handle = os.open(os.path.join(self.root, "local", LOCK), os.O_RDWR | os.O_CREAT, 0o666)
-            give_up = time.time() + wait
-            while True:
-                try:
-                    fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                    break
-                except OSError:
-                    if time.time() >= give_up:
-                        break
-                    time.sleep(0.01)
-        except (ImportError, OSError):
+            if not _flock(handle, wait):
+                self.log_error("lock", OSError("not had in %s seconds; the step ran without it" % wait))
+        except OSError:
             pass
         try:
             yield
@@ -305,14 +326,12 @@ class Store(object):
     @staticmethod
     def _put(path, text, append=False):
         if append:
-            data = text.encode("utf-8")
+            data = text.encode("utf-8", "replace")   # half of a character pair cannot be written
             handle = os.open(path, os.O_RDWR | os.O_APPEND | os.O_CREAT, 0o666)
             try:
-                try:   # two hooks that append at the same time take turns
-                    import fcntl
-                    fcntl.flock(handle, fcntl.LOCK_EX)
-                except (ImportError, OSError):
-                    pass
+                # Two hooks that append at the same time take turns. One that is stuck does not hold
+                # the others up for long: the line is then written anyway, whole and at the end.
+                _flock(handle, 1.0)
                 # A last line that was cut short (a crash, a hand edit, a merge) would swallow this one.
                 size = os.fstat(handle).st_size
                 if size and os.pread(handle, 1, size - 1) != b"\n":
@@ -325,7 +344,7 @@ class Store(object):
             return
         temporary = "%s.%s.tmp" % (path, uuid.uuid4().hex[:8])
         try:
-            with open(temporary, "w", encoding="utf-8") as handle:
+            with open(temporary, "w", encoding="utf-8", errors="replace") as handle:
                 handle.write(text)
             os.replace(temporary, path)
         except Exception:
@@ -398,8 +417,9 @@ class Store(object):
     def write_facts_md(self):
         """Rebuild FACTS.md from the log. Writes only when the text changed; True when it did.
 
-        Never raises: the list is for people to read, and it is made again at the next change.
-        What went wrong is noted in the error log.
+        The list is for people to read and is made again at the next change, so what goes wrong
+        here is noted in the error log and not raised. Only when that cannot be written either
+        (the folder is read-only) is it raised, so that the person is told.
         """
         if not os.path.exists(os.path.join(self.root, LOG)):
             return False
@@ -413,7 +433,7 @@ class Store(object):
             try:
                 self.log_error("FACTS.md", error)
             except Exception:
-                pass
+                raise error
             return False
 
     # ---- this checkout only: .facts/local/ ----------------------------------

@@ -16,9 +16,9 @@ FACTS = os.path.join(helper.PLUGIN, "facts")
 # Which modules of the plugin each module imports when it is loaded. `dispatcher` and `server` are started
 # as scripts with `python3 -I`: they load the standard library only, and the plugin inside their functions.
 IMPORTS = {
-    "__init__": [], "typed": [], "secrets": [], "settings": [], "anchors": [], "strategies/base": [],
+    "__init__": [], "typed": [], "secrets": [], "settings": [], "strategies/base": [],
     "dispatcher": [], "server": [],
-    "lifetime": ["typed"], "pending": ["typed"], "render": ["lifetime"], "recall": ["render", "typed"],
+    "anchors": ["typed"], "lifetime": ["typed"], "pending": ["typed"], "render": ["lifetime"], "recall": ["render", "typed"],
     "lessons": ["recall", "secrets", "typed"], "store": ["render", "secrets", "typed"],
     "blocking": ["lessons", "recall", "render", "store", "typed"],
     "gate": ["anchors", "lessons", "lifetime", "recall", "secrets", "typed"],

@@ -128,7 +128,7 @@ def _targets(store, name, saved_on=""):
     if head.startswith("origin/"):
         names.append(head[len("origin/"):])
     names.extend(["main", "master"])
-    if saved_on and _BRANCH.match(saved_on):
+    if saved_on and _BRANCH.fullmatch(saved_on):
         names.append(saved_on)
     refs = []
     for other in names:
@@ -157,10 +157,6 @@ def _short(ref):
         if ref.startswith(prefix):
             return ref[len(prefix):]
     return ref
-
-
-def _relative(path):
-    return bool(path) and not path.startswith(("/", "~", "-")) and ".." not in path.split("/")
 
 
 def _text_present(store, text, path=None):
@@ -192,8 +188,9 @@ def _in_file(full, text):
     try:
         if os.path.getsize(full) > _FILE_LIMIT:
             return None
-        with open(full, encoding="utf-8", errors="replace") as handle:
-            return text in handle.read()
+        with open(full, "rb") as handle:
+            data = handle.read(_FILE_LIMIT + 1)   # a device says it has no size
+        return None if len(data) > _FILE_LIMIT else text in data.decode("utf-8", "replace")
     except OSError:
         return None
 
@@ -219,7 +216,7 @@ def check(given, store=None, today=None):
         return None, "lifetime of type %s needs `value`: one line of at most 300 characters." % kind
     if kind == "until-date":
         try:
-            if not _DATE.match(value):
+            if not _DATE.fullmatch(value):
                 raise ValueError(value)
             datetime.date(*[int(part) for part in value.split("-")])
         except ValueError:
@@ -228,7 +225,7 @@ def check(given, store=None, today=None):
             return None, "The date %s has passed already, so the fact would end at once. It was not saved." % value
         return {"type": kind, "value": value}, None
     if kind in ("until-branch-merged", "until-branch-deleted"):
-        if not _BRANCH.match(value):
+        if not _BRANCH.fullmatch(value):
             return None, "%r is not a branch name. Pass the name alone, such as `redesign`." % value[:60]
         stored = {"type": kind, "value": value}
         if store is None:
@@ -252,7 +249,7 @@ def check(given, store=None, today=None):
         return stored, None
     if kind == "until-path-gone":
         value = value.rstrip("/") or value
-        if not _relative(value):
+        if not typed.inside(value):
             return None, "lifetime until-path-gone needs a path relative to the top of the project, without `..`."
         if store is not None and not os.path.lexists(os.path.join(store.project, value)):
             return None, "The path %r is not in the project now, so the fact would end at once. Check the path." % value
@@ -262,7 +259,7 @@ def check(given, store=None, today=None):
         path = given.get("path")
         if path is not None:
             path = path.strip().rstrip("/") if isinstance(path, str) else ""
-            if not _relative(path) or len(path) > 300:
+            if not typed.inside(path) or len(path) > 300:
                 return None, "lifetime.path must be relative to the top of the project, without `..`."
             stored["path"] = path
         if len(value) < 3:
@@ -285,10 +282,10 @@ def met(fact, store, session="", source=None, today=None):
         if source not in ("resume", "compact") and fact.get("session", "") != (session or ""):
             return "met", "it was for one session"
     elif kind == "until-date":
-        if _DATE.match(value) and value < (today or _today()):
+        if _DATE.fullmatch(value) and value < (today or _today()):
             return "met", "the date %s has passed" % value
     elif kind == "until-branch-merged":
-        if not _BRANCH.match(value) or not _in_git(store):
+        if not _BRANCH.fullmatch(value) or not _in_git(store):
             return "ask", "has the branch %s been merged?" % value
         targets = _targets(store, value, fact.get("branch", ""))
         ref = _branch_ref(store, value)
@@ -307,12 +304,12 @@ def met(fact, store, session="", source=None, today=None):
             if target:
                 return "met", "the branch %s was merged into %s" % (value, _short(target))
     elif kind == "until-branch-deleted":
-        if not _BRANCH.match(value) or not _in_git(store):
+        if not _BRANCH.fullmatch(value) or not _in_git(store):
             return "ask", "has the branch %s been deleted?" % value
         if _branch_surely_gone(store, value):
             return "met", "the branch %s was deleted" % value
     elif kind == "until-path-gone":
-        if _relative(value) and not os.path.lexists(os.path.join(store.project, value)):
+        if typed.inside(value) and not os.path.lexists(os.path.join(store.project, value)):
             return "met", "%s is gone" % value
     elif kind == "until-text-gone":
         if _text_present(store, value, lifetime.get("path")) is False:

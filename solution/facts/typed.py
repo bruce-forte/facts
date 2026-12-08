@@ -70,6 +70,11 @@ def key(text):
     return normalise(text).rstrip(".")
 
 
+def inside(path):
+    """Is this a path from the top of the project that cannot lead out of it, or be taken for an option?"""
+    return bool(path) and not path.startswith(("/", "~", "-")) and ".." not in path.split("/")
+
+
 def normalise(text):
     """The form two texts are compared in: NFC, straight quotes, no backticks, single spaces, no case."""
     text = unicodedata.normalize("NFC", text or "").translate(_QUOTE_TABLE)

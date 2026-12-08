@@ -13,6 +13,8 @@ import hashlib
 import os
 import re
 
+from . import typed
+
 LIMIT = 10
 PATH_LENGTH = 300
 _FILE_LIMIT = 2 * 1024 * 1024
@@ -32,8 +34,7 @@ def _clean(path):
 
 
 def _relative(path):
-    return bool(path) and not path.startswith(("/", "~", "-")) and ".." not in path.split("/") \
-        and path.split("/")[0] != ".facts"
+    return typed.inside(path) and path.split("/")[0] != ".facts"
 
 
 def _full(store, path):
@@ -56,7 +57,8 @@ def _read(full):
         if os.path.getsize(full) > _FILE_LIMIT:
             return None
         with open(full, "rb") as handle:
-            return handle.read()
+            data = handle.read(_FILE_LIMIT + 1)   # a device says it has no size
+        return None if len(data) > _FILE_LIMIT else data
     except OSError:
         return None
 
@@ -305,7 +307,7 @@ def look(store, session, facts):
 def living(store, fact):
     """Fresh anchors for the ones that still hold; the dead ones are left out."""
     return [fresh(store, anchor["path"], anchor.get("symbol")) for anchor in fact.get("anchors") or []
-            if gone(store, anchor) is None]
+            if _relative(anchor.get("path") or "") and gone(store, anchor) is None]
 
 
 def dead(store, fact):

@@ -59,14 +59,6 @@ class AtTheSameTime(SessionCase):
         self.assertEqual(self.denied(self.batch({"command": "npm install left-pad"})), BATCH - 1)
         self.assertEqual(self.denied(self.batch({"command": "npm install left-pad"})), BATCH)
 
-    def test_no_line_of_the_log_is_lost_or_mixed(self):
-        before = len(self.log())
-        self.batch({"command": "npm install left-pad"})
-        # Every line parses (self.log() would raise) and each event is there once.
-        ids = [event["id"] for event in self.log()]
-        self.assertEqual(len(ids), len(set(ids)))
-        self.assertGreater(len(ids), before)
-        self.assertNotIn("\n\n", self.read(".facts", "events.jsonl"))   # and none is left empty
 
     def test_what_a_batch_of_commands_did_is_all_counted(self):
         self.batch({"command": "make build"}, event="PostToolUseFailure", error="exit 2")
@@ -74,14 +66,59 @@ class AtTheSameTime(SessionCase):
         self.assertEqual((state["n"], len(state["failed"])), (BATCH, BATCH))
 
 
+WRITER = """
+import sys
+sys.path.insert(0, sys.argv[1])
+from facts.store import Store
+store = Store(sys.argv[2], environ={})
+for n in range(40):
+    store.write_local("long.txt", "%s-%d-%s\\n" % (sys.argv[3], n, "x" * 80000), append=True)
+"""
+
+
 class Lock(helper.ProjectCase):
+    def test_long_lines_of_writers_at_the_same_time_are_not_lost_mixed_or_left_empty(self):
+        import sys
+        started = [subprocess.Popen([sys.executable, "-B", "-c", WRITER, helper.PLUGIN, self.project, "w%d" % n])
+                   for n in range(8)]
+        self.assertEqual([process.wait(timeout=60) for process in started], [0] * 8)
+        lines = self.read(".facts", "local", "long.txt").split("\n")
+        self.assertEqual(lines.pop(), "")
+        self.assertEqual(sorted(line[:line.index("-x")] for line in lines if line.endswith("x" * 80000)),
+                         sorted("w%d-%d" % (w, n) for w in range(8) for n in range(40)))
+        self.assertEqual(len(lines), 320)
+
+    def test_a_stuck_holder_of_the_log_does_not_hold_an_append_up_for_long(self):
+        import fcntl
+        import time
+        store = self.store()
+        store.write_local("a.txt", "one\n", append=True)
+        with open(self.path(".facts", "local", "a.txt")) as held:
+            fcntl.flock(held, fcntl.LOCK_EX)
+            started = time.time()
+            store.write_local("a.txt", "two\n", append=True)
+        self.assertLess(time.time() - started, 3)
+        self.assertEqual(store.read_local("a.txt"), "one\ntwo\n")
+
+    def test_a_step_that_ran_without_the_lock_is_noted(self):
+        store = self.store()
+        with store.locked():
+            with store.locked(wait=0.05):
+                pass
+        self.assertIn("lock OSError: not had in 0.05 seconds", store.read_local("errors.log"))
+
     def test_a_lock_that_cannot_be_had_does_not_stop_the_step(self):
         store, done = self.store(), []
         with store.locked():
             with store.locked(wait=0.05):   # held above: this one gives up and goes on
                 done.append(1)
         self.assertEqual(done, [1])
-        self.assertTrue(store.remove_if_unused())   # the lock file alone does not make the folder used
+
+    def test_the_lock_file_alone_does_not_make_the_folder_used(self):
+        store = self.store()
+        with store.locked():
+            pass
+        self.assertTrue(store.remove_if_unused())
 
 
 if __name__ == "__main__":
