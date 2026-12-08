@@ -103,7 +103,8 @@ class Ranking(unittest.TestCase):
     def test_minimum_then_score_then_hard_rules_then_newer(self):
         old = dict(fact="f-1", ts="2026-12-01T00:00:00Z")
         new = dict(fact="f-2", ts="2026-12-05T00:00:00Z")
-        hard = dict(fact="f-3", ts="2026-11-01T00:00:00Z", enforcement="block")
+        hard = dict(fact="f-3", ts="2026-11-01T00:00:00Z", enforcement="block",
+                    matchers={"forbid_commands": ["npm"]})
         low = dict(fact="f-4", ts="2026-12-06T00:00:00Z")
         top = dict(fact="f-5", ts="2026-10-01T00:00:00Z")
         ranked = recall.rank([(4, old), (4, new), (4, hard), (2, low), (7, top)])

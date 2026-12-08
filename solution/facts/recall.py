@@ -6,6 +6,7 @@ or through words it shares with the typed text.
 import os
 import re
 
+from . import render
 from . import typed
 
 # How many facts one event may bring up.
@@ -231,12 +232,8 @@ def rank(scored):
     """
     kept = [(score, fact) for score, fact in scored if score >= MINIMUM]
     kept.sort(key=lambda pair: pair[1].get("ts", ""), reverse=True)
-    kept.sort(key=lambda pair: (pair[0], _hard(pair[1])), reverse=True)
+    kept.sort(key=lambda pair: (pair[0], render.blocks(pair[1])), reverse=True)
     return [fact for _, fact in kept]
-
-
-def _hard(fact):
-    return 1 if fact.get("enforcement") == "block" or fact.get("promoted") else 0
 
 
 # ---- once per session ----------------------------------------------------------

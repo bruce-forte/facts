@@ -276,11 +276,6 @@ def _store():
     return Store(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())
 
 
-def _clip(text, limit):
-    text = " ".join(text.split())
-    return text if len(text) <= limit else text[:limit - 1] + u"…"
-
-
 AGAIN = {"type": "permanent"}
 
 
@@ -298,15 +293,15 @@ def _ask(fact, note="", offer=None):
     `offer` is the lifetime the form proposes when it is not the fact's own:
     a session-only remark said again is offered for good.
     """
-    from facts import lifetime, render
+    from facts import lifetime, render, typed
 
     lines = ["Remember this for the project?", "",
-             'You said: "%s"' % _clip(fact["quote"], 300) if fact.get("quote")
+             'You said: "%s"' % typed.clip(fact["quote"], 300) if fact.get("quote")
              else "Claude proposes this lesson from its own work. You did not say it.",
              "Applies: %s" % render.scope_of(fact).lower()]
     old = _replaced(_store(), fact)
     if old is not None:
-        lines.append('Replaces: "%s"' % _clip(old["text"], 200))
+        lines.append('Replaces: "%s"' % typed.clip(old["text"], 200))
     if note:
         lines.append(note)
     lines.extend(["", "Accept keeps it. Decline drops it for good. Escape leaves it for /facts:review."
@@ -351,11 +346,7 @@ def _settle(store, fact, source, session, answer, waiting=None, offer=None):
             final.pop("reason", None)
             if content["why"].strip():
                 final["reason"] = " ".join(content["why"].split())[:300]
-        problem = None
-        if len(text) > 200:
-            problem = "the edited text has %d characters and 200 is the most" % len(text)
-        elif not gate.one_sentence(text):
-            problem = "the edited text is more than one sentence"
+        problem = gate.text_problem(text)
         if problem is None:
             fact_id = store_module.new_fact_id()
             try:
@@ -407,7 +398,7 @@ def _evidence(store, session, item):
 
 
 def remember(arguments):
-    from facts import gate, lessons, lifetime, pending, render, secrets, settings, store as store_module, strategies
+    from facts import gate, lessons, pending, render, secrets, settings, store as store_module, strategies, typed
 
     store = _store()
     kind = arguments.get("kind")
@@ -453,7 +444,8 @@ def remember(arguments):
         if decision.cited and decision.tier in ("active", "ask", "pending") and not settled:
             # What the hooks saw goes into the log first; the lesson then points at it.
             fact = dict(fact, evidence=[_evidence(store, session, item) for item in decision.cited])
-            note = "; ".join("`%s` failed, then `%s` passed" % (_clip(item["failed"], 80), _clip(item["passed"], 80))
+            note = "; ".join("`%s` failed, then `%s` passed" % (typed.clip(item["failed"], 80),
+                                                                typed.clip(item["passed"], 80))
                              for item in decision.cited[:2])
             note = "Seen in this session: %s." % note
         if decision.tier == "amend":
@@ -597,10 +589,10 @@ UPDATE, RETIRE, KEEP = "update it", "retire it", "keep it as it is"
 
 def _ask_stale(fact, reason):
     """The form for a fact whose anchor is gone: update, retire or keep."""
-    from facts import render
+    from facts import render, typed
 
     lines = ["This fact may be out of date: %s." % reason, "",
-             '"%s"' % _clip(fact["text"], 200),
+             '"%s"' % typed.clip(fact["text"], 200),
              "Added by %s on %s. Applies: %s" % (fact.get("author", "?"), fact.get("ts", "")[:10],
                                                  render.scope_of(fact).lower()),
              "",
@@ -633,11 +625,7 @@ def _settle_stale(store, fact, session, answer):
     place = content.get("now_at")
     place = place.strip() if isinstance(place, str) else ""
     # An edited sentence or a new path is an update, whatever the choice says.
-    problem = None
-    if len(text) > 200:
-        problem = "the edited text has %d characters and 200 is the most" % len(text)
-    elif not gate.one_sentence(text):
-        problem = "the edited text is more than one sentence"
+    problem = gate.text_problem(text)
     gone = anchors.dead(store, fact)
     kept = anchors.living(store, fact)
     move = None
@@ -717,7 +705,7 @@ def review(arguments):
                     len(waiting), " still waits" if len(waiting) == 1 else "s still wait"))
             return "Show the person these lines as they are:\n%s" % "\n".join(
                 lines or ["No fact is out of date any more."])
-    known = set(typed.normalise(fact.get("text", "")).rstrip(".") for fact in store.current())
+    known = set(typed.key(fact.get("text", "")) for fact in store.current())
     left = len(waiting)
     for item in waiting:
         fact = item["fact"]
@@ -727,7 +715,7 @@ def review(arguments):
         over = life is not None and (
             lifetime.check(life, store)[1] is not None
             or (life.get("type") == "session" and item.get("session", "") != (session or "")))
-        if hint or over or typed.normalise(fact["text"]).rstrip(".") in known:
+        if hint or over or typed.key(fact["text"]) in known:
             pending.remove(store, item["id"])
             left -= 1
             lines.append('Dropped: "%s". %s' % (

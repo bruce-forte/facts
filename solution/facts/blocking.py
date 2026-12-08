@@ -17,6 +17,7 @@ import re
 
 from . import lessons
 from . import recall
+from . import render
 from . import store as store_module
 from . import typed
 
@@ -31,19 +32,14 @@ _NEGATED = re.compile(r"(?:\bnot|n't|\bnever|\bdont|\bcannot)\s+(?:\w+\s+)?$")
 
 def forbids(fact):
     """Does the fact forbid anything a tool call can be checked against?"""
-    matchers = fact.get("matchers") or {}
-    return bool(matchers.get("forbid") or matchers.get("forbid_commands"))
+    return bool(render.forbidden(fact))
 
 
-def blocks(fact):
-    """Is a breach of this fact denied, rather than reminded of?"""
-    return forbids(fact) and (fact.get("enforcement") == "block" or bool(fact.get("promoted"))
-                              or fact.get("violations", 0) >= THRESHOLD)
+blocks = render.blocks
 
 
 def _clip(text, limit=SHOWN):
-    text = " ".join((text or "").split())
-    return text if len(text) <= limit else text[:limit - 1] + u"…"
+    return typed.clip(text, limit)
 
 
 def written(tool, tool_input):
@@ -163,11 +159,7 @@ def what(tool, tool_input, matched, project):
 # ---- the pass --------------------------------------------------------------------
 
 def _passes(store, session):
-    try:
-        found = json.loads(store.read_local(store.session_file(session, PASSES)) or "[]")
-    except ValueError:
-        found = []
-    return [item for item in found if isinstance(item, str)] if isinstance(found, list) else []
+    return [item for item in store.read_json(store.session_file(session, PASSES), list) if isinstance(item, str)]
 
 
 def _set_passes(store, session, passes):

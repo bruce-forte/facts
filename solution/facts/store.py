@@ -19,6 +19,7 @@ import uuid
 
 from . import render
 from . import secrets
+from . import typed
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _VENDOR = os.path.join(os.path.dirname(_HERE), "vendor")
@@ -65,19 +66,6 @@ def _validate(event):
         _validator(event)
     except Exception as error:  # fastjsonschema.JsonSchemaValueException
         raise InvalidEvent(getattr(error, "message", None) or error.__class__.__name__)
-
-
-def _strings(value):
-    if isinstance(value, str):
-        yield value
-    elif isinstance(value, dict):
-        for item in value.values():
-            for text in _strings(item):
-                yield text
-    elif isinstance(value, list):
-        for item in value:
-            for text in _strings(item):
-                yield text
 
 
 # The fields the plugin reads from a line of the log, and what each must be. The log is shared: a line
@@ -325,7 +313,7 @@ class Store(object):
         _validate(event)
         if self._known is None:
             self._known = secrets.known_values(self.project, self.environ)
-        secrets.check("\n".join(_strings(event)), self._known)
+        secrets.check("\n".join(typed.strings(event)), self._known)
         self._write(LOG, json.dumps(event, ensure_ascii=False, sort_keys=False) + "\n", append=True)
         if type.startswith("fact."):
             try:
@@ -376,6 +364,27 @@ class Store(object):
 
     def read_local(self, name):
         return self._read(os.path.join("local", name))
+
+    def read_json(self, name, kind=dict):
+        """A JSON file under local/ as a `kind` (dict or list): an empty one when the file is
+        missing, damaged or holds something else."""
+        try:
+            found = json.loads(self.read_local(name) or "")
+        except ValueError:
+            return kind()
+        return found if isinstance(found, kind) else kind()
+
+    def read_records(self, name):
+        """The JSON objects of a file under local/ that holds one per line. Other lines are skipped."""
+        found = []
+        for line in (self.read_local(name) or "").splitlines():
+            try:
+                item = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(item, dict):
+                found.append(item)
+        return found
 
     def delete_local(self, name):
         """Remove a file under local/, if it is there."""

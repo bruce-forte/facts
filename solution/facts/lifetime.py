@@ -10,6 +10,8 @@ import json
 import os
 import re
 
+from . import typed
+
 TEMPORARY = ("today", "tonight", "tomorrow", "for now", "for the moment", "for the time being", "right now",
              "this week", "this sprint", "this session", "temporarily", "temporary", "until", "till",
              "waiting on", "waiting for", "while we", "in the meantime", "meanwhile", "just this once",
@@ -19,12 +21,8 @@ TEMPORARY = ("today", "tonight", "tomorrow", "for now", "for the moment", "for t
 CONDITIONAL = ("until", "till", "waiting on", "waiting for", "while we")
 
 
-def _any_of(words):
-    return re.compile(r"(?<![a-z0-9])(?:%s)(?![a-z0-9])" % "|".join(re.escape(word) for word in words))
-
-
-_TEMPORARY = _any_of(TEMPORARY)
-_CONDITIONAL = _any_of(CONDITIONAL)
+_TEMPORARY = typed.any_of(TEMPORARY)
+_CONDITIONAL = typed.any_of(CONDITIONAL)
 
 TYPES = ("permanent", "session", "until-date", "until-branch-merged", "until-branch-deleted", "until-path-gone",
          "until-text-gone", "ask")
@@ -361,12 +359,7 @@ def sweep(store, session="", source=None, today=None):
 def due(store, questions, today=None):
     """The questions not yet put to the person today; they are noted as asked."""
     today = today or _today()
-    try:
-        asked = json.loads(store.read_local(ASKED) or "{}")
-    except ValueError:
-        asked = {}
-    if not isinstance(asked, dict):
-        asked = {}
+    asked = store.read_json(ASKED)
     found = [(fact, question) for fact, question in questions if asked.get(fact["fact"]) != today]
     if found:
         # Only the facts still in question are kept, so the note does not grow.

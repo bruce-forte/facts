@@ -21,20 +21,7 @@ FIELDS = ("kind", "text", "quote", "reason", "matchers", "always", "lifetime", "
 
 def key(text):
     """A short hash of a text as it is compared: no case, spacing or final full stop."""
-    normal = typed.normalise(text).rstrip(".")
-    return hashlib.sha256(normal.encode("utf-8")).hexdigest()[:20]
-
-
-def _lines(store, name):
-    found = []
-    for line in (store.read_local(name) or "").splitlines():
-        try:
-            item = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(item, dict):
-            found.append(item)
-    return found
+    return hashlib.sha256(typed.key(text).encode("utf-8")).hexdigest()[:20]
 
 
 def _save(store, name, items):
@@ -48,7 +35,7 @@ def _save(store, name, items):
 
 def items(store):
     """The waiting remarks, oldest first: {id, ts, session, source, fact}."""
-    return [item for item in _lines(store, PENDING)
+    return [item for item in store.read_records(PENDING)
             if isinstance(item.get("id"), str) and isinstance(item.get("fact"), dict) and item["fact"].get("text")]
 
 
@@ -91,13 +78,13 @@ def settle(store, text):
 def decline(store, fact):
     """The person said no: remember that, as hashes of the text and of their words."""
     keys = sorted(set(key(fact[name]) for name in ("text", "quote") if fact.get(name)))
-    known = _lines(store, DECLINED)
+    known = store.read_records(DECLINED)
     _save(store, DECLINED, known + [{"keys": keys}])
 
 
 def is_declined(store, fact):
     wanted = set(key(fact[name]) for name in ("text", "quote") if fact.get(name))
-    for item in _lines(store, DECLINED):
+    for item in store.read_records(DECLINED):
         if wanted.intersection(item.get("keys") or []):
             return True
     return False

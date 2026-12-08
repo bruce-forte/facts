@@ -9,6 +9,15 @@ def forbidden(fact):
     matchers = fact.get("matchers") or {}
     return [entry for kind in FORBID_KINDS for entry in matchers.get(kind) or []]
 
+
+def blocks(fact):
+    """Is a breach of this fact stopped, rather than reminded of?
+
+    Only a fact that forbids something can be broken. It blocks when it was saved so, when a person
+    typed `block <id>`, or from its second breach: the fold sets `promoted` for the last two.
+    """
+    return bool(forbidden(fact)) and (fact.get("enforcement") == "block" or bool(fact.get("promoted")))
+
 HEADER = (
     "# Project facts\n"
     "\n"
@@ -32,7 +41,7 @@ def fact_line(fact):
     notes = [fact["kind"], fact["author"], fact["ts"][:10]]
     if forbidden(fact):
         notes.append("forbids %s" % ", ".join("`%s`" % entry for entry in forbidden(fact)))
-        if fact.get("enforcement") == "block" or fact.get("promoted"):
+        if blocks(fact):
             notes.append("blocks")
     lifetime = fact.get("lifetime") or {}
     if lifetime.get("type", "permanent") != "permanent":

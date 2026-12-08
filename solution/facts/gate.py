@@ -20,6 +20,7 @@ from . import typed
 PROMPTS = "prompts.jsonl"
 CALL_PREFIX = "call-"
 QUOTE_WORDS = 3
+TEXT_LENGTH = 200
 ALWAYS_LIMIT = 10
 MATCHER_KINDS = ("paths", "commands", "keywords", "forbid", "forbid_commands")
 # What a rule forbids, as against where it applies. Only these can count a violation or block.
@@ -46,15 +47,11 @@ SOFT = ("we should", "we prefer", "i prefer", "i'd prefer", "i would prefer", "i
         "we dropped", "we stopped")
 
 
-def _any_of(words):
-    return re.compile(r"(?<![a-z0-9])(?:%s)(?![a-z0-9])" % "|".join(re.escape(word) for word in words))
-
-
-_DIRECTIVE = _any_of(DIRECTIVES)
-_STRONG = _any_of(STRONG)
-_NUDGE = _any_of(DIRECTIVES + SOFT)
+_DIRECTIVE = typed.any_of(DIRECTIVES)
+_STRONG = typed.any_of(STRONG)
+_NUDGE = typed.any_of(DIRECTIVES + SOFT)
 # The person said why: the fact must carry it.
-_REASON = _any_of(("because", "so that", "in order to", "otherwise"))
+_REASON = typed.any_of(("because", "so that", "in order to", "otherwise"))
 _ABBREVIATION = re.compile(r"(?<![a-z])(?:e\.g|i\.e|etc|vs|approx|incl|no)\.", re.I)
 _SENTENCE_END = re.compile(r"[.!?][\"')\]]*\s+\S")
 
@@ -107,15 +104,8 @@ def save_prompt(store, session, text):
 
 def prompts(store, session):
     """The typed texts of the session, normalised, oldest first."""
-    found = []
-    for line in (store.read_local(store.session_file(session, PROMPTS)) or "").splitlines():
-        try:
-            item = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(item, dict) and isinstance(item.get("text"), str):
-            found.append(item["text"])
-    return found
+    return [item["text"] for item in store.read_records(store.session_file(session, PROMPTS))
+            if isinstance(item.get("text"), str)]
 
 
 # ---- which session a tool call belongs to ----------------------------------------
@@ -215,6 +205,15 @@ def nudge_word(text):
 def one_sentence(text):
     """True when the text is one sentence: nothing follows its first full stop."""
     return _SENTENCE_END.search(_ABBREVIATION.sub("", text)) is None
+
+
+def text_problem(text):
+    """Why a sentence a person edited in a form cannot be a fact's text, in words for them; else None."""
+    if len(text) > TEXT_LENGTH:
+        return "the edited text has %d characters and %d is the most" % (len(text), TEXT_LENGTH)
+    if not one_sentence(text):
+        return "the edited text is more than one sentence"
+    return None
 
 
 def stated_reason(quote):
@@ -400,8 +399,8 @@ def admit(candidate, context):
     quote = " ".join((candidate.get("quote") or "").split())
     if not text:
         return refuse("text is missing: the fact in one sentence.")
-    if len(text) > 200:
-        return refuse("The fact must be one sentence of at most 200 characters. It has %d." % len(text))
+    if len(text) > TEXT_LENGTH:
+        return refuse("The fact must be one sentence of at most %d characters. It has %d." % (TEXT_LENGTH, len(text)))
     if not one_sentence(text):
         return refuse("The fact must be one sentence. Save one fact per call; if the person stated two "
                       "rules, call remember once for each.")
@@ -480,9 +479,9 @@ def admit(candidate, context):
     if not reason and stated_reason(quote):
         return refuse("The person said why (%r is in the quote). Pass that in `reason`, in their words."
                       % stated_reason(quote))
-    same = typed.normalise(text).rstrip(".")
+    same = typed.key(text)
     for fact in facts:
-        if typed.normalise(fact.get("text", "")).rstrip(".") == same:
+        if typed.key(fact.get("text", "")) == same:
             if reason and not fact.get("reason") and not context.get("agent"):
                 return Decision("amend", fact=fact, reason=reason)
             return Decision("duplicate", "Already known as %s; nothing was added." % fact["fact"], fact=fact)
@@ -527,7 +526,7 @@ def admit(candidate, context):
     if marker and life["type"] != "permanent":
         # They said how long it holds, and it ends by itself: kept without a form.
         again = life["type"] == "session" and any(
-            typed.normalise(old.get(name, "")).rstrip(".") == typed.normalise(stored[name]).rstrip(".")
+            typed.key(old.get(name, "")) == typed.key(stored[name])
             for old in context.get("ended") or [] for name in ("text", "quote"))
         return Decision("active", source="user-quote", fact=stored, again=again, cited=cited)
     if not is_directive(quote) and old is None and not strong:

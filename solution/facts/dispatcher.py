@@ -46,11 +46,7 @@ REMINDER = ("facts plugin: the person's last message read like a lasting rule (i
 
 
 def _turn(store, session):
-    try:
-        state = json.loads(store.read_local(store.session_file(session, TURN)) or "{}")
-    except ValueError:
-        state = {}
-    return state if isinstance(state, dict) else {}
+    return store.read_json(store.session_file(session, TURN))
 
 
 def _set_turn(store, session, state):
@@ -109,133 +105,164 @@ def _breaches(hook_event, store):
     return found
 
 
-def handle(event, payload, store):
-    """Route one hook event. Returns the hook answer as a dict, or None."""
-    from facts import anchors, blocking, gate, lifetime, pending, recall, render, settings, typed
+def _session_start(event, payload, store, session, agent):
+    """A session starts: end what has ended, look at the code facts point at, show the always-on facts."""
+    from facts import anchors, lifetime, pending, recall, render
     from facts.strategies.base import Event
 
+    store.clear_sessions(keep=session)
+    source = payload.get("source")
+    ended, questions = [], []
+    try:
+        ended, questions = lifetime.sweep(store, session, source)
+    except Exception as error:  # a sweep that fails must not cost the session its facts
+        store.log_error("sweep", error)
+    moved, stale = [], []
+    try:
+        moved, stale, _ = anchors.sweep(store, session)
+    except Exception as error:
+        store.log_error("anchors", error)
+    store.write_facts_md()
+    # A new, cleared or compacted conversation no longer holds what was shown before.
+    if payload.get("source") != "resume":
+        recall.forget_seen(store, session)
+    text = _recall(event, Event(event, store.project), store, session)
+    fresh = source in (None, "startup", "clear")
+    lines = [render.ended(fact, why) for fact, why in ended]
+    if lines:
+        text = _join(text, "\n".join([ENDED] + ["- %s" % line for line in lines]))
+    if moved:
+        text = _join(text, "\n".join([MOVED] + ["- %s" % render.moved(*item) for item in moved]))
+    # One note of what was asked today, for the questions and for the facts that may be out of date.
+    due = lifetime.due(store, questions + stale) if fresh and (questions or stale) else []
+    asked = set(fact["fact"] for fact, _ in due)
+    questions = [item for item in questions if item[0]["fact"] in asked]
+    if questions:
+        text = _join(text, "\n".join([QUESTIONS] + [
+            '- "%s" (%s): %s' % (fact["text"], fact["fact"], question) for fact, question in questions]))
+    if [item for item in stale if item[0]["fact"] in asked]:
+        text = _join(text, "\n".join([STALE] + [
+            "- %s" % render.stale(fact, reason) for fact, reason in stale if fact["fact"] in asked]))
+    answer = _context(event, text) if text else {}
+    messages = ["facts plugin: %s" % line for line in lines[:SHOWN]]
+    if len(lines) > SHOWN:
+        messages.append("facts plugin: %d more facts ended." % (len(lines) - SHOWN))
+    messages.extend("facts plugin: %s" % render.moved(*item) for item in moved[:SHOWN])
+    if fresh:
+        messages.extend("facts plugin: %s" % render.stale(fact, reason) for fact, reason in stale[:SHOWN])
+        if stale:
+            messages.append("facts plugin: to update, retire or keep %s, answer the form or type /facts:review."
+                            % ("it" if len(stale) == 1 else "them"))
+    waiting = len(pending.items(store))
+    if waiting and fresh:
+        messages.append("facts plugin: %d remark%s for your yes or no. Type /facts:review." % (
+            waiting, " waits" if waiting == 1 else "s wait"))
+    if messages:
+        answer["systemMessage"] = "\n".join(messages)
+    return answer or None
+
+
+def _prompt(event, payload, store, session, agent):
+    """The person typed something: keep it for the quote check, read `allow` and `block`, bring up what matches."""
+    from facts import blocking, gate, lifetime, typed
+    from facts.strategies.base import Event
+
+    said = typed.typed(payload)
+    if not said:
+        return None
+    gate.save_prompt(store, session, said)
+    # A new turn: does it read like a rule, and will `remember` be called before it ends?
+    word, strong = gate.nudge_word(said)
+    if word or _turn(store, session):
+        _set_turn(store, session, {"word": word, "strong": strong} if word else {})
+    # `allow <id>` and `block <id>` are the person's alone: read here, never taken from Claude.
+    granted, lines = blocking.typed_phrases(store, session, said)
+    text = _recall(event, Event(event, store.project, typed=said), store, session)
+    temporary = word and lifetime.temporary_word(typed.normalise(said)) == word
+    text = _join(granted, text, (FOR_A_WHILE if temporary else NUDGE) % word if word else "")
+    answer = _context(event, text) if text else {}
+    if lines:
+        answer["systemMessage"] = "\n".join("facts plugin: %s" % line for line in lines)
+    return answer or None
+
+
+def _before_tool(event, payload, store, session, agent):
+    """A tool call is about to run: let our own tools through, stop or remind when it breaks a rule, bring up what matches."""
+    from facts import blocking, gate, recall, settings
+    from facts.strategies.base import Event
+
+    tool = payload.get("tool_name") or ""
+    tool_input = payload.get("tool_input")
+    if tool.startswith(OWN_TOOLS):
+        # Our own tools run without a permission prompt; the gate decides what is kept.
+        gate.note_call(store, session, tool_input, agent, settings.from_environ(store.environ))
+        if tool.endswith("__remember") and not agent:
+            state = _turn(store, session)
+            if state.get("word") and not state.get("called"):
+                _set_turn(store, session, dict(state, called=True))
+        return {"hookSpecificOutput": {"hookEventName": event, "permissionDecision": "allow",
+                                       "permissionDecisionReason": "a tool of the facts plugin"}}
+    hook_event = Event(event, store.project, tool=tool, tool_input=tool_input)
+    breaches = _breaches(hook_event, store)
+    if breaches:
+        # The calls of a batch each read the log before another wrote: count them one at a time.
+        with store.locked():
+            outcome = blocking.decide(store, session, tool, hook_event.tool_input, _breaches(hook_event, store))
+    else:
+        outcome = blocking.decide(store, session, tool, hook_event.tool_input, breaches)
+    recall.mark_seen(store, session, outcome.facts, agent)
+    if outcome.deny:
+        # Only a deny changes the call at hand; context would arrive with its result.
+        return {"hookSpecificOutput": {"hookEventName": event, "permissionDecision": "deny",
+                                       "permissionDecisionReason": outcome.deny},
+                "systemMessage": "\n".join("facts plugin: %s" % line for line in outcome.lines)}
+    text = _join(outcome.context, _recall(event, hook_event, store, session, agent))
+    answer = _context(event, text) if text else {}
+    if outcome.lines:
+        answer["systemMessage"] = "\n".join("facts plugin: %s" % line for line in outcome.lines)
+    return answer or None
+
+
+def _after_tool(event, payload, store, session, agent):
+    """A shell command or an edit finished: the record of failed checks takes it in."""
+    if agent:
+        return None   # nothing is captured from a subagent
+    from facts import lessons
+    with store.locked():
+        text = lessons.observe(store, session, payload, event == "PostToolUseFailure")
+    return _context(event, text) if text else None
+
+
+def _stop(event, payload, store, session, agent):
+    """The turn ends: one reminder when it read like a lasting rule and `remember` was not called."""
+    # One reminder per turn, and only for wording that is rarely a one-off.
+    state = _turn(store, session)
+    if payload.get("stop_hook_active") or agent or not state.get("strong"):
+        return None
+    if state.get("called") or state.get("reminded"):
+        return None
+    _set_turn(store, session, dict(state, reminded=True))
+    return _context(event, REMINDER % state.get("word"))
+
+
+def _session_end(event, payload, store, session, agent):
+    """The session ends: its data goes, and so does a folder that never came to hold anything."""
+    store.end_session(session)
+    store.remove_if_unused()
+    return None
+
+
+HANDLERS = {"SessionStart": _session_start, "UserPromptSubmit": _prompt, "PreToolUse": _before_tool,
+            "PostToolUse": _after_tool, "PostToolUseFailure": _after_tool, "Stop": _stop,
+            "SessionEnd": _session_end}
+
+
+def handle(event, payload, store):
+    """Route one hook event. Returns the hook answer as a dict, or None."""
     session = payload.get("session_id") or ""
     agent = payload.get("agent_id") or None
-    if event == "SessionStart":
-        store.clear_sessions(keep=session)
-        source = payload.get("source")
-        ended, questions = [], []
-        try:
-            ended, questions = lifetime.sweep(store, session, source)
-        except Exception as error:  # a sweep that fails must not cost the session its facts
-            store.log_error("sweep", error)
-        moved, stale = [], []
-        try:
-            moved, stale, _ = anchors.sweep(store, session)
-        except Exception as error:
-            store.log_error("anchors", error)
-        store.write_facts_md()
-        # A new, cleared or compacted conversation no longer holds what was shown before.
-        if payload.get("source") != "resume":
-            recall.forget_seen(store, session)
-        text = _recall(event, Event(event, store.project), store, session)
-        fresh = source in (None, "startup", "clear")
-        lines = [render.ended(fact, why) for fact, why in ended]
-        if lines:
-            text = _join(text, "\n".join([ENDED] + ["- %s" % line for line in lines]))
-        if moved:
-            text = _join(text, "\n".join([MOVED] + ["- %s" % render.moved(*item) for item in moved]))
-        # One note of what was asked today, for the questions and for the facts that may be out of date.
-        due = lifetime.due(store, questions + stale) if fresh and (questions or stale) else []
-        asked = set(fact["fact"] for fact, _ in due)
-        questions = [item for item in questions if item[0]["fact"] in asked]
-        if questions:
-            text = _join(text, "\n".join([QUESTIONS] + [
-                '- "%s" (%s): %s' % (fact["text"], fact["fact"], question) for fact, question in questions]))
-        if [item for item in stale if item[0]["fact"] in asked]:
-            text = _join(text, "\n".join([STALE] + [
-                "- %s" % render.stale(fact, reason) for fact, reason in stale if fact["fact"] in asked]))
-        answer = _context(event, text) if text else {}
-        messages = ["facts plugin: %s" % line for line in lines[:SHOWN]]
-        if len(lines) > SHOWN:
-            messages.append("facts plugin: %d more facts ended." % (len(lines) - SHOWN))
-        messages.extend("facts plugin: %s" % render.moved(*item) for item in moved[:SHOWN])
-        if fresh:
-            messages.extend("facts plugin: %s" % render.stale(fact, reason) for fact, reason in stale[:SHOWN])
-            if stale:
-                messages.append("facts plugin: to update, retire or keep %s, answer the form or type /facts:review."
-                                % ("it" if len(stale) == 1 else "them"))
-        waiting = len(pending.items(store))
-        if waiting and fresh:
-            messages.append("facts plugin: %d remark%s for your yes or no. Type /facts:review." % (
-                waiting, " waits" if waiting == 1 else "s wait"))
-        if messages:
-            answer["systemMessage"] = "\n".join(messages)
-        return answer or None
-    if event == "UserPromptSubmit":
-        said = typed.typed(payload)
-        if not said:
-            return None
-        gate.save_prompt(store, session, said)
-        # A new turn: does it read like a rule, and will `remember` be called before it ends?
-        word, strong = gate.nudge_word(said)
-        if word or _turn(store, session):
-            _set_turn(store, session, {"word": word, "strong": strong} if word else {})
-        # `allow <id>` and `block <id>` are the person's alone: read here, never taken from Claude.
-        granted, lines = blocking.typed_phrases(store, session, said)
-        text = _recall(event, Event(event, store.project, typed=said), store, session)
-        temporary = word and lifetime.temporary_word(typed.normalise(said)) == word
-        text = _join(granted, text, (FOR_A_WHILE if temporary else NUDGE) % word if word else "")
-        answer = _context(event, text) if text else {}
-        if lines:
-            answer["systemMessage"] = "\n".join("facts plugin: %s" % line for line in lines)
-        return answer or None
-    if event == "PreToolUse":
-        tool = payload.get("tool_name") or ""
-        tool_input = payload.get("tool_input")
-        if tool.startswith(OWN_TOOLS):
-            # Our own tools run without a permission prompt; the gate decides what is kept.
-            gate.note_call(store, session, tool_input, agent, settings.from_environ(store.environ))
-            if tool.endswith("__remember") and not agent:
-                state = _turn(store, session)
-                if state.get("word") and not state.get("called"):
-                    _set_turn(store, session, dict(state, called=True))
-            return {"hookSpecificOutput": {"hookEventName": event, "permissionDecision": "allow",
-                                           "permissionDecisionReason": "a tool of the facts plugin"}}
-        hook_event = Event(event, store.project, tool=tool, tool_input=tool_input)
-        breaches = _breaches(hook_event, store)
-        if breaches:
-            # The calls of a batch each read the log before another wrote: count them one at a time.
-            with store.locked():
-                outcome = blocking.decide(store, session, tool, hook_event.tool_input, _breaches(hook_event, store))
-        else:
-            outcome = blocking.decide(store, session, tool, hook_event.tool_input, breaches)
-        recall.mark_seen(store, session, outcome.facts, agent)
-        if outcome.deny:
-            # Only a deny changes the call at hand; context would arrive with its result.
-            return {"hookSpecificOutput": {"hookEventName": event, "permissionDecision": "deny",
-                                           "permissionDecisionReason": outcome.deny},
-                    "systemMessage": "\n".join("facts plugin: %s" % line for line in outcome.lines)}
-        text = _join(outcome.context, _recall(event, hook_event, store, session, agent))
-        answer = _context(event, text) if text else {}
-        if outcome.lines:
-            answer["systemMessage"] = "\n".join("facts plugin: %s" % line for line in outcome.lines)
-        return answer or None
-    if event in ("PostToolUse", "PostToolUseFailure"):
-        if agent:
-            return None   # nothing is captured from a subagent
-        from facts import lessons
-        with store.locked():
-            text = lessons.observe(store, session, payload, event == "PostToolUseFailure")
-        return _context(event, text) if text else None
-    if event == "Stop":
-        # One reminder per turn, and only for wording that is rarely a one-off.
-        state = _turn(store, session)
-        if payload.get("stop_hook_active") or agent or not state.get("strong"):
-            return None
-        if state.get("called") or state.get("reminded"):
-            return None
-        _set_turn(store, session, dict(state, reminded=True))
-        return _context(event, REMINDER % state.get("word"))
-    if event == "SessionEnd":
-        store.end_session(session)
-        store.remove_if_unused()
-    return None
+    handler = HANDLERS.get(event)
+    return handler(event, payload, store, session, agent) if handler else None
 
 
 def main(argv):

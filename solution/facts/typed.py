@@ -44,6 +44,32 @@ def typed(payload):
     return text[:LIMIT]
 
 
+def strings(value):
+    """Every text in a JSON value, however deep."""
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, (dict, list)):
+        for item in (value.values() if isinstance(value, dict) else value):
+            for text in strings(item):
+                yield text
+
+
+def any_of(words):
+    """A pattern for any of `words` as words of their own, in normalised text."""
+    return re.compile(r"(?<![a-z0-9])(?:%s)(?![a-z0-9])" % "|".join(re.escape(word) for word in words))
+
+
+def clip(text, limit):
+    """A text on one line, cut to `limit` characters with a mark that it was."""
+    text = " ".join((text or "").split())
+    return text if len(text) <= limit else text[:limit - 1] + u"…"
+
+
+def key(text):
+    """The form two facts are compared in: normalised, without the final full stop."""
+    return normalise(text).rstrip(".")
+
+
 def normalise(text):
     """The form two texts are compared in: NFC, straight quotes, no backticks, single spaces, no case."""
     text = unicodedata.normalize("NFC", text or "").translate(_QUOTE_TABLE)

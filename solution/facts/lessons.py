@@ -179,30 +179,20 @@ def _both_in_one_line(command, output):
 
 def _output(payload):
     """The text a tool call printed, to look at now; never stored."""
-    def strings(value):
-        if isinstance(value, str):
-            yield value
-        elif isinstance(value, dict):
-            for item in value.values():
-                for text in strings(item):
-                    yield text
-        elif isinstance(value, list):
-            for item in value:
-                for text in strings(item):
-                    yield text
-    return "\n".join(strings(payload.get("tool_response")))[-OUTPUT_READ:]
+    return "\n".join(typed.strings(payload.get("tool_response")))[-OUTPUT_READ:]
 
 
 def _load(store, session):
-    try:
-        state = json.loads(store.read_local(store.session_file(session, STATE)) or "{}")
-    except ValueError:
-        state = {}
-    if not isinstance(state, dict):
-        state = {}
-    for name in ("failed", "found", "nudged"):
-        if not isinstance(state.get(name), list):
-            state[name] = []
+    state = store.read_json(store.session_file(session, STATE))
+    # The record is our own file, but a damaged one must not stop the hook: an item is kept when it has
+    # what `advance` reads from it.
+    for name, texts in (("failed", ("check", "prefix", "command")), ("found", ("key", "name", "check", "failed", "passed"))):
+        items = state.get(name) if isinstance(state.get(name), list) else []
+        state[name] = [item for item in items if isinstance(item, dict)
+                       and all(isinstance(item.get(text), str) for text in texts)
+                       and (name != "failed" or isinstance(item.get("at"), int))]
+    state["nudged"] = [name for name in state.get("nudged") or [] if isinstance(name, str)] \
+        if isinstance(state.get("nudged"), list) else []
     for name in ("n", "edit", "step"):
         if not isinstance(state.get(name), int):
             state[name] = 0
@@ -220,15 +210,14 @@ def _save(store, session, state):
 
 def found(store, session):
     """The evidence of this session: {key: {key, check, failed, passed, prefixes, strong, event?}}."""
-    return dict((item["key"], item) for item in _load(store, session)["found"]
-                if isinstance(item, dict) and isinstance(item.get("key"), str))
+    return dict((item["key"], item) for item in _load(store, session)["found"])
 
 
 def set_event(store, session, key, event_id):
     """Note which `lesson.evidence` event a piece of evidence became, so it is written once."""
     state = _load(store, session)
     for item in state["found"]:
-        if isinstance(item, dict) and item.get("key") == key:
+        if item["key"] == key:
             item["event"] = event_id
     _save(store, session, state)
 
@@ -242,18 +231,28 @@ def _known(facts, passed):
 def observe(store, session, payload, failed):
     """Take in one finished tool call. Returns the nudge to give Claude, or None."""
     tool = payload.get("tool_name")
-    tool_input = payload.get("tool_input") if isinstance(payload.get("tool_input"), dict) else {}
     if tool not in EDIT_TOOLS and tool != "Bash":
         return None
+    tool_input = payload.get("tool_input") if isinstance(payload.get("tool_input"), dict) else {}
     state = _load(store, session)
+    nudge = advance(state, tool, tool_input, _output(payload) if tool == "Bash" else "", failed,
+                    bool(payload.get("is_interrupt")), lambda passed: _known(store.current(), passed))
+    # A command that holds a secret is not kept, and what is not kept is not spoken of.
+    return nudge if _save(store, session, state) else None
+
+
+def advance(state, tool, tool_input, output, failed, interrupted, known):
+    """One step of the session's record: `state` takes in a finished tool call. Returns the nudge, or None.
+
+    Reads and writes nothing but `state`. `output` is what the call printed, and `known(command)` says
+    whether a lesson about a command that passed is recorded already; it is asked only before a nudge.
+    """
     state["n"] += 1
     now = state["n"]
-    state["failed"] = [item for item in state["failed"]
-                       if isinstance(item, dict) and now - item.get("at", 0) <= WINDOW][-KEPT:]
+    state["failed"] = [item for item in state["failed"] if now - item["at"] <= WINDOW][-KEPT:]
     if tool in EDIT_TOOLS:
         if not failed:
             state["edit"] = now
-        _save(store, session, state)
         return None
     command = tool_input.get("command")
     sure = True
@@ -261,7 +260,7 @@ def observe(store, session, payload, failed):
     masked_line = False
     pair = None
     if not failed and not tool_input.get("run_in_background") and isinstance(command, str):
-        pair = _both_in_one_line(command, _output(payload))
+        pair = _both_in_one_line(command, output)
     if pair:
         # One line ran the command that failed and the one that works: book the first, go on with the second.
         check, prefix, text = pair[0]
@@ -271,32 +270,28 @@ def observe(store, session, payload, failed):
     elif not failed and not tool_input.get("run_in_background") and check_of(command, passed=True) is None \
             and check_of(command) is not None:
         # The exit code is not the check's own: the output has to say how it went.
-        output = _output(payload)
         if _FAILED.search(output):
             failed = True
             masked_line = True
         elif not output.strip():
-            _save(store, session, state)
             return None
         else:
             masked = True
             sure = _PASSED.search(output) is not None
     if failed:
-        described = None if payload.get("is_interrupt") else check_of(command)
+        described = None if interrupted else check_of(command)
         if described and masked_line:
             # Which command of the line failed is not known; the first one is the one that was tried first.
             described = _first_check(command) or described
         if described:
             check, prefix, text = described
             state["failed"].append({"check": check, "prefix": prefix, "command": text, "at": now})
-        _save(store, session, state)
         return None
     if pair:
         described = pair[1]
     else:
         described = None if tool_input.get("run_in_background") else check_of(command, passed=not masked)
     if not described:
-        _save(store, session, state)
         return None
     check, prefix, text = described
     nudge = None
@@ -321,13 +316,11 @@ def observe(store, session, payload, failed):
                         "prefixes": [before["prefix"], prefix], "strong": strong}
                 state["found"] = (state["found"] + [item])[-KEPT:]
             if name not in state["nudged"] and len(state["nudged"]) < NUDGE_LIMIT \
-                    and not _known(store.current(), text):
+                    and not known(text):
                 state["nudged"].append(name)
-                nudge = (STRONG if item["strong"] else WEAK) % {
+                nudge = (STRONG if item.get("strong") else WEAK) % {
                     "failed": item["failed"], "passed": item["passed"], "key": item["key"]}
     state["step"] = now
-    if not _save(store, session, state):
-        return None
     return nudge
 
 

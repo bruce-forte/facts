@@ -9,7 +9,7 @@ import random
 import unittest
 
 import helper
-from facts import render, secrets, store
+from facts import lessons, render, secrets, store
 
 FACT = "f-0000000a"
 TYPES = ["fact.added", "fact.confirmed", "fact.retired", "fact.expired", "fact.violated", "fact.promoted",
@@ -148,6 +148,76 @@ class FoldLaws(unittest.TestCase):
                 self.assertIn(state["status"], store.STATUSES + (state.get("tier"),))
                 render.fact_line(state), render.history_line(state, facts), render.scope_of(state)
                 render.notice(state), render.stale(state, "x"), render.ended(state, "x")
+
+
+COMMANDS = ["npm test", "make test", "npm run build", "make build", "npm install", "ls", "git status",
+            "npm test 2>&1 | tail -5", "npm run build | tail; echo ---; npm run build:css | tail", "pytest -q",
+            "cd web && npm test", "sleep 5 &", "", None, 5]
+OUTPUTS = ["", "ok", "3 passed", "1 failed", "npm ERR! Missing script", "exit code 0", "FAILED\n---\ndone"]
+
+
+class LessonRecord(helper.ProjectCase):
+    """`lessons.advance` is the whole rule of the record; these hold for any run of tool calls."""
+
+    def step(self, rng, state, tool=None, failed=None):
+        tool = tool or rng.choice(["Bash"] * 4 + ["Edit", "Write"])
+        tool_input = {"command": rng.choice(COMMANDS), "run_in_background": rng.random() < 0.05} \
+            if tool == "Bash" else {"file_path": "a.py"}
+        failed = rng.random() < 0.4 if failed is None else failed
+        return lessons.advance(state, tool, tool_input, rng.choice(OUTPUTS), failed, rng.random() < 0.05,
+                               lambda command: False)
+
+    def empty(self):
+        return lessons._load(self.store(), "s1")
+
+    def test_the_record_stays_small_and_can_always_be_written(self):
+        rng = random.Random(20261208)
+        for _ in range(200):
+            state, nudges = self.empty(), 0
+            for n in range(rng.randint(1, 80)):
+                nudges += 1 if self.step(rng, state) else 0
+                self.assertEqual(state["n"], n + 1)
+                self.assertLessEqual(len(state["failed"]), lessons.KEPT + 1)
+                self.assertLessEqual(len(state["found"]), lessons.KEPT)
+                self.assertTrue(all(state["n"] - item["at"] <= lessons.WINDOW for item in state["failed"]))
+                json.dumps(state)
+            self.assertLessEqual(nudges, lessons.NUDGE_LIMIT)
+            self.assertEqual(nudges, len(state["nudged"]))
+
+    def test_after_an_edit_no_pass_is_strong_evidence(self):
+        rng = random.Random(20261208)
+        for _ in range(300):
+            state = self.empty()
+            for _ in range(rng.randint(1, 40)):
+                # Every command that passes follows an edit: whatever failed before, the fix may be the edit.
+                if rng.random() < 0.5:
+                    self.step(rng, state, tool="Bash", failed=True)
+                else:
+                    self.step(rng, state, tool="Edit", failed=False)
+                    self.step(rng, state, tool="Bash", failed=False)
+            self.assertEqual([item for item in state["found"] if item["strong"]], [])
+
+    def test_an_edit_or_a_first_command_never_nudges(self):
+        rng = random.Random(20261208)
+        for _ in range(300):
+            self.assertIsNone(self.step(rng, self.empty()))
+            state = self.empty()
+            for _ in range(10):
+                self.step(rng, state)
+            self.assertIsNone(self.step(rng, state, tool="Edit"))
+
+    def test_a_damaged_record_is_read_as_far_as_it_holds(self):
+        rng = random.Random(20261208)
+        store_ = self.store()
+        for _ in range(300):
+            state = {"n": rng.choice(JUNK), "edit": rng.choice(JUNK), "step": 3, "nudged": rng.choice(JUNK),
+                     "failed": rng.choice(JUNK + [[{"check": "test", "at": 1}, {"at": "x"}, 5]]),
+                     "found": rng.choice(JUNK + [[{"key": "v-1"}, {"key": 5, "name": "x"}, None]])}
+            store_.write_local(store_.session_file("s1", lessons.STATE), json.dumps(rng.choice([state, 5, [state]])))
+            lessons.found(store_, "s1")
+            lessons.set_event(store_, "s1", "v-1", "e-1")
+            for _ in range(5):
+                self.step(rng, lessons._load(store_, "s1"))
 
 
 if __name__ == "__main__":
