@@ -40,3 +40,4 @@ fails, grep returns `1`
 - Updating things that have been moved around is a chore. Manually typing rules and paths into a Claude form is bad UX. Can we do better?
 - Staleness check should be using a small LLM (Haiku?) as opposed to symbol matching to reliably determine if a fact is outdated.
 - There are a few checks that can be automated by using a subagent, for example the `ask` lifetime can be checked by Haiku using the description to figure out if it changed. There might be others, we need to check.
+- Can we update the facts right when Claude moves the files around regardless of the way it was moved? It would be a hook that is fired on refactors.

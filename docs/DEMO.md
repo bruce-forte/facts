@@ -27,7 +27,8 @@ Claude's turns take longer than three minutes in all (about eight to ten minutes
 
 ## Before you record
 
-1. Push `main`, and make `bruce-forte/facts` public. On 2026-12-08 it was private and the M8 commit (with `/facts:list`) was not pushed: the install would then work for you only, and without the command the script ends with.
+1. `main` is pushed. Make `bruce-forte/facts` public: on 2026-12-08 it was still private, so the install works for you and for nobody who watches the screencast.
+    - After any later push: `claude plugin marketplace update facts` before installing, or the cached copy is installed.
 2. Reset the project (this throws away everything not committed in it, and an earlier install):
     ```
     cd ~/projects/todomvc && git reset -q --hard && rm -rf .facts .claude src/ui && npm install && cd -
@@ -211,14 +212,19 @@ It adds about twenty seconds.
 
 ## What was tried, and what was not
 
-On 2026-12-08 Claude ran every prompt of sections 1 to 3 on a copy of the project, with `claude -p` and Haiku, the plugin loaded from this repo (not installed):
+All on 2026-12-08.
 
-- 1.1, 1.3 (as two prompts), 1.5, 2.2, 2.3, 2.4, the start of session 3 and both `/facts:list` forms behaved as written above.
-- 1.2, the owner's dry run (2026-12-08, installed from GitHub): no lesson. Their Claude ran `npm run build | tail; echo; npm run build:css | tail` as one shell line, which the plugin took for one failure. Fixed the same day in `lessons.py` (a line with both commands is a fail-then-pass with weak evidence, so the form asks); shown by unit tests with that very line, not yet by a second dry run. The plugin has to be pushed and installed again before the next take.
-- 1.2, Claude's rehearsal with Haiku: `npm run build` failed, `npm run build:css` passed and the plugin gave its hint, but Haiku did not record the lesson: once it took the hint for a request that did not come from the person, once it read `package.json` first and never ran the failing command. The lesson itself was shown to work in the owner's M5 demo (playbook 5.1, 5.2). The two fallback lines under 1.2 are for this.
-- 2.1 was therefore not seen in this rehearsal.
+**The owner, with their own model, the plugin installed from GitHub as in section 0.** Three dry runs:
+
+- First run: 1.2 gave no lesson. Their Claude ran `npm run build | tail; echo; npm run build:css | tail` as one shell line, which the plugin took for one failure. Fixed in `lessons.py`: a line with both commands is a fail-then-pass with weak evidence, so the form asks.
+- Second run: 1.1, 1.2 (a lesson was saved) and 1.3 as written; the start of session 2 showed the port rule ended, and 2.1 ran `npm run build:css` first. 1.4 opened no form with its first sentence (`I think the buttons would look nicer rounded.`), which Claude took as a task; the sentence was changed. 1.5 and 2.2 gave no reminder and no block: their Claude edited with `sed -i` through the shell, which the plugin did not check. Fixed in `blocking.py`: a shell command that writes the forbidden text to a covered file breaks the rule.
+- Third run, after both fixes: the owner reported that everything works.
+
+**Claude, with `claude -p` and Haiku on a copy of the project, the plugin loaded from this repo.** Before the owner's runs:
+
+- 1.1, 1.3 (as two prompts), 1.5, 2.2, 2.3, 2.4, the start of session 3 and both `/facts:list` forms behaved as written. Haiku edits with the Edit tool and runs one command per call, which is why neither fault showed.
+- 1.2: `npm run build` failed, `npm run build:css` passed and the plugin gave its hint, but Haiku did not record the lesson: once it took the hint for a request that did not come from the person, once it read `package.json` first and never ran the failing command. The two fallback lines under 1.2 are for this.
 - When the decision of 1.3 is saved, the plugin first asks Claude whether it replaces the Tailwind rule (the two sentences share words); Claude answers no and saves it. It costs a second or two and shows nothing on screen.
-- Section 0 was tried with this repo's folder as the marketplace, in a scratch project: both commands succeeded at project scope, and a session started with `START` loaded `facts` and no other plugin of the owner, and answered `/facts:list`. The install from GitHub was not tried.
-- 1.5 and 2.2, the owner's second dry run: no reminder and no block. Their Claude edited with `sed -i` through the shell, which the plugin did not check. Fixed the same day in `blocking.py`; shown by unit tests and through the real hook on a copy of the owner's facts, not yet by a third dry run. Push and install again before it.
-- The owner's second dry run (2026-12-08, installed from GitHub, after the fix): 1.1, 1.2 (a lesson was saved) and 1.3 behaved as written. 1.4 opened no form with its first sentence, which Claude took as a task; the sentence was changed to the pattern of playbook step 2.2, which opened the form in the owner's M2 demo. The new sentence was not run yet.
-- Not tried: the form of 1.4 with its new sentence, the extra, and steps 1.5 to 3 with the owner's model.
+- Section 0 with this repo's folder as the marketplace, in a scratch project: both commands succeeded at project scope, and a session started with `START` loaded `facts` and no other plugin of the owner.
+
+**Not tried:** the extra step (a file that is gone) as part of this script; the stale form itself was seen by the owner in playbook step 7.6. Nothing on macOS.

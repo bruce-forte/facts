@@ -2,11 +2,11 @@
 
 A Claude Code plugin that keeps a project's facts: decisions, rules and lessons, each with who said it, when and why. It is meant to bring a fact back only where it applies, end it when its condition is met, notice when the code it refers to moved, and block an action when a rule keeps being broken.
 
-It is an entry for the "Never say it twice" challenge. The brief is in [docs/INSTRUCTIONS.md](docs/INSTRUCTIONS.md), the design in [docs/DESIGN.md](docs/DESIGN.md), the build order in [docs/ROADMAP.md](docs/ROADMAP.md).
+It is an entry for the "Never say it twice" challenge. The brief is in [docs/INSTRUCTIONS.md](docs/INSTRUCTIONS.md), the architecture, with diagrams of the parts and of each workflow, in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), the design rules in [docs/DESIGN.md](docs/DESIGN.md), the build order in [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## What it does
 
-All six jobs of the brief are built. Tested on Linux only, with Claude Code 2.1 and Python 3.14 and 3.9; macOS was not tried (see "What it needs").
+All six jobs of the brief are built. Tested on Linux only, with Claude Code 2.1 and Python 3.14 and 3.9; macOS was not tried (see "What it needs"). A three-minute walk through all of it, on a small TodoMVC project, is in [docs/DEMO.md](docs/DEMO.md); the step-by-step test of each feature is in [docs/PLAYBOOK.md](docs/PLAYBOOK.md).
 
 - **Remembering.** When you state a lasting rule or decision in your own words ("we use pnpm, never npm"), Claude saves it through the plugin's `remember` tool and shows a one-line notice with an undo. The plugin checks the quote against what you typed in the session: words you did not type, pasted text and anything a subagent says are refused.
 - **Bringing back.** In a later session the fact returns by itself, with who said it, when and why: always-on facts at session start, the others when your request, a file or a command matches. A rule about `api/` comes up when work touches `api/` and nowhere else. Each fact is shown once per session, at most two per event.
@@ -32,6 +32,15 @@ All six jobs of the brief are built. Tested on Linux only, with Claude Code 2.1 
 ```
 
 or in one step: `/plugin install facts --marketplace bruce-forte/facts`. Then start a new session. Nothing else is set up: the first fact creates `.facts/` in the project.
+
+From a shell, and for one project only (written to that project's `.claude/settings.json` by Claude Code, so the team gets it with the repository):
+
+```
+claude plugin marketplace add bruce-forte/facts --scope project
+claude plugin install facts@facts --scope project
+```
+
+After the plugin was updated: `claude plugin marketplace update facts`, then install again.
 
 To try it from a clone without installing: `./try-plugin ~/some-project`.
 
@@ -83,7 +92,7 @@ Only inside `.facts/` at the top of your project. It never touches `CLAUDE.md`, 
 | `.facts/FACTS.md` | the current facts, one line each, for people. Generated from the log; do not edit. | commit it |
 | `.facts/.gitattributes` | makes the two files above merge by union, so two branches that both add facts do not conflict | commit it |
 | `.facts/.gitignore` | ignores `local/` | commit it |
-| `.facts/local/` | this checkout only: `errors.log`; `pending.jsonl`, the remarks that wait for your yes or no; `asked.json`, the day each open question was last put to you; `declined.jsonl`, hashes of the remarks you said no to (not their text); and per-session data in `session/<id>/` (what you typed in the session, which facts were already shown, how many forms were opened, which checks failed and passed: the commands, not their output), deleted at session end and at the next start | ignored |
+| `.facts/local/` | this checkout only: `errors.log`; `pending.jsonl`, the remarks that wait for your yes or no; `asked.json`, the day each open question was last put to you; `declined.jsonl`, hashes of the remarks you said no to (not their text); and per-session data in `session/<id>/` (what you typed in the session, which facts were already shown, how many forms were opened, which checks failed and passed: the commands, not their output; an `allow` you typed and did not use yet), deleted at session end and at the next start | ignored |
 
 What you type is kept for the length of the session only, so that a quote can be checked against it. Until the first fact is saved, git does not see `.facts/` at all (its `.gitignore` then ignores everything in it), and a session in which nothing was saved and nothing waits removes the folder again when it ends.
 

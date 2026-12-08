@@ -1,31 +1,29 @@
 # Handoff
 
-Updated 2026-12-08, at the end of the M8 session. M0 to M8 are built; M8 (the hand-in README and `/facts:list`) is not committed yet. What is left needs a person: the full run of the playbook, an install from the marketplace, macOS. Each milestone is built in a fresh session; the session that finishes a milestone rewrites the "State" and "Notes from the last session" sections of this file.
+Updated 2026-12-08, at the end of the M8 session. **The MVP is done**: M0 to M8 are built, committed and pushed, and the owner ran the demo script and reported that everything works. Milestones were built one per session; the session that finished one rewrote the "State" and "Notes from the last session" sections of this file. Whoever works here next does the same.
 
 ## State
 
-- **Next: the owner's part of M8** (PLAYBOOK.md, section M8): the whole playbook on one project from an empty `.facts/` (8.1), an install from the marketplace (8.2), macOS if a machine is there (8.3). Then commit and push. After that the MVP is done; "After the MVP" in [ROADMAP.md](./ROADMAP.md) and the owner's review notes are what is left.
-- M8, built 2026-12-08: the README in its hand-in form ("What it does", install with the real repository name, a table of commands, "Limits", `git` under "What it needs", the list of local git commands under "Network calls", "tested on Linux only"); `/facts:list` (`solution/skills/list/SKILL.md`, asked for by the owner, from their review notes; no plugin code changed, the skill calls the `list` tool); `tests/test_skills.py`; playbook steps 1.5.3 and 1.5.4 and section M8. 297 tests pass on Python 3.14 and 3.9; `make validate` passes.
-- M8 was tried by Claude with `claude -p` (Haiku, Claude Code 2.1.339) in a scratch git project from an empty `.facts/`: two rules saved; `/facts:list`, `/facts:list api` and `/facts:list history` each made one `list` call with the right arguments and showed the lines as they came; a new session named pnpm with who, when and why; `npm` passed once with a reminder and was blocked the second time; "we moved to bun" replaced the pnpm rule and the history showed it; `git mv api server` wrote `fact.anchor_moved`. No form can open under `-p`.
-- M8 is committed (the owner asked on 2026-12-08), not pushed by Claude.
-- After M8, a fault found by the owner's dry run of the demo (step 1.2, no lesson): Claude ran the failing command and the working one in one shell line. Fixed in `lessons.py` (`_both_in_one_line`, `_first_check`; `DESIGN.md`, "Both in one line"): weak evidence, the form asks (owner's decision, 2026-12-08: a permanent fix, not a change of the script). Four new tests in `tests/test_lessons.py`. Committed; the owner pushes and installs again before the next dry run.
-- A second fault from the owner's dry run (steps 1.5 and 2.2, no reminder and no block): their Claude edits files with `sed -i` through Bash, and forbidden text was checked in the file tools only. Fixed in `blocking.py` (`_shell_breach`, `_writes`; `DESIGN.md`, `forbid` under "Matchers"): a shell command that holds the text, names a covered file and can write breaks the rule (owner's decision, 2026-12-08). Two new tests and one changed in `tests/test_blocking.py`; tried through the real hook on a copy of the owner's facts (reminder, then deny; `grep` passes). Committed; the owner pushes and installs again before the third dry run.
-- [DEMO.md](./DEMO.md), written 2026-12-08 on the owner's word: the script for a three-minute screencast on `~/projects/todomvc`, which takes the place of the full playbook run. Six questions were put to the owner (three-minute video with cuts, one form shown, the lesson step kept with a dry run by the owner, a clean picture through a project-scope install, voice-over, push and making the repository public are the owner's) and the script follows the answers. It is committed; the owner's dry run is open. Its last section says what Claude rehearsed (`claude -p`, Haiku, on a copy) and what failed there: Haiku did not record the build lesson (it took the plugin's hint for a request that did not come from the person). The marketplace install was never run, and the repository was private that day.
-- Built: M0 to M7. M7 added to `solution/`: `facts/anchors.py` (making anchors, what is gone, rename following, the sweep, the check before a fact is shown), `anchors` in the `remember` schema and in `gate.admit`, the anchor sweep and the two notes (`MOVED`, `STALE`) in `dispatcher.py`, the stale form and `review` with `stale` in `server.py`, `_move` in the fold (`store.py`), `anchors` on `fact.unstale` in the event schema, `render.moved`, `render.stale` and the two notes on a fact's line. New tests: `tests/test_anchors.py`. 294 tests pass on Python 3.14 and 3.9.
-- M7 was tried by Claude with `claude -p` (Haiku) in a scratch git project, with the flags of `try-plugin`, three runs: the `api/` rule and a rule on `api/legacy.ts` were saved with one anchor each; after `git mv api server/api` (not committed) the next start wrote two `fact.anchor_moved`, showed both lines, and `FACTS.md` listed the rules under `server/api/`; after the file was removed the start wrote `fact.stale`, and Claude called `review` with `stale: true` before answering (the form cannot open under `-p`, so the answer was "left as it is").
-- The owner ran the M7 demo on 2026-12-07 and 2026-12-08 and reported that 7.6 (the stale form) works; there is no report on 7.1 to 7.5. Two playbook steps were wrong and were corrected during the run (7.6.2, 7.6.3); the plugin was right both times.
-- `./check`: no FAIL.
-- M7 is committed (the owner asked on 2026-12-08). The owner added two notes on M7 to `REVIEW_NOTES.md` (the form for moved things is a chore; staleness by a small model instead of the word search): not acted on, they wait for the owner's word.
-- [REVIEW_NOTES.md](./REVIEW_NOTES.md) holds the owner's notes: two from M1 with empty resolutions, one from M3 on the wording "for good", the M5 note on step 5.1.4 (settled), and under "Misc" a wish for `/facts:list` (built in M8 on the owner's word; the note itself was left as the owner wrote it), for `allow` and `block` without typing an id, for a lighter way to update moved facts, and for a small model in the staleness and `ask` checks. Do not act on them unasked. The last one meets two standing decisions (no network call, no second judge model): put that to the owner before building it.
+- **Nothing of the MVP is open in the code.** What is left is the owner's: recording the screencast from [DEMO.md](./DEMO.md), making the repository public (on 2026-12-08 `bruce-forte/facts` was still private, and the brief asks that anyone can install from it), and macOS, which no machine here could check (the README says "tested on Linux only").
+- **Next, if work goes on:** "After the MVP" in [ROADMAP.md](./ROADMAP.md) and the owner's notes in [REVIEW_NOTES.md](./REVIEW_NOTES.md). Neither is to be started unasked.
+- Built: M0 to M8, all of `ROADMAP.md`. Tests: `make test` and `make test39` pass (Python 3.14 and 3.9); `make validate` passes; `./check` shows no FAIL.
+- M8 (2026-12-08): the README in its hand-in form; `/facts:list` (`solution/skills/list/SKILL.md`, asked for by the owner, from their review notes; the skill calls the `list` tool, no plugin code); `tests/test_skills.py`; playbook steps 1.5.3 and 1.5.4 and section M8; [DEMO.md](./DEMO.md).
+- [DEMO.md](./DEMO.md) is the hand-in demo: a three-minute screencast on a TodoMVC clone (`~/projects/todomvc`, the owner's, not in this repo), starting with the install from the marketplace at project scope. On the owner's word it takes the place of the full playbook run. Six questions were put to the owner and the script follows the answers (its second section names them). The owner ran it three times on 2026-12-08, installed from GitHub; the first two runs found the two faults below and two wrong sentences in the script, and after the third the owner reported that everything works.
+- Fault 1, found by the owner's first dry run (step 1.2, no lesson): Claude ran the failing command and the working one in one shell line. Fixed in `lessons.py` (`_both_in_one_line`, `_first_check`; `DESIGN.md`, "Both in one line"): weak evidence, the form asks (owner's decision: a permanent fix, not a change of the script).
+- Fault 2, found by the second dry run (steps 1.5 and 2.2, no reminder and no block): their Claude edits files with `sed -i` through Bash, and forbidden text was checked in the file tools only. Fixed in `blocking.py` (`_shell_breach`, `_writes`; `DESIGN.md`, `forbid` under "Matchers"): a shell command that holds the text, names a covered file and can write breaks the rule (owner's decision).
+- Both faults came from one thing: **the larger models work through the shell more than Haiku does** (one line with several commands, edits by `sed` or a short script). Every trial by Claude before that was run with Haiku and showed neither. Anything new that watches tool calls has to be tried with the model the owner uses.
+- Earlier trials by Claude (`claude -p`, Haiku, scratch projects) and the owner's demos per milestone are in the "Last run" table of [PLAYBOOK.md](./PLAYBOOK.md). There is no report on playbook steps 7.1 to 7.5 as written; the demo script covers the followed rename with the owner's model.
+- [REVIEW_NOTES.md](./REVIEW_NOTES.md) holds the owner's notes: two from M1 with empty resolutions, one from M3 on the wording "for good", the M5 note on step 5.1.4 (settled), and under "Misc": a wish for `/facts:list` (built in M8; the note was left as the owner wrote it), `allow` and `block` without typing an id, a lighter way to update moved facts than the form, a small model for the staleness check and for `ask` lifetimes, and (the last one, added when the MVP was closed) updating facts at the moment Claude moves files, by a hook, however they were moved. Do not act on them unasked. The small-model notes meet two standing decisions (no network call, no second judge model): put that to the owner before building.
 - A helper agent wrote `.worklog/2026-12-07T082809Z-userconfig-docs-facts.md` although only the main conversation keeps the log. It was left in place, because entries are never deleted.
 
 ## Read first, in this order
 
 1. [INSTRUCTIONS.md](./INSTRUCTIONS.md): the challenge and its acceptance rows.
-2. [DESIGN.md](./DESIGN.md): the design as it stands. Build from this.
-3. [ROADMAP.md](./ROADMAP.md): your milestone, its demo, and the rules that hold in every milestone.
-4. `solution/facts/dispatcher.py` (where the hook events arrive), `gate.py`, `server.py`, `store.py`, `lifetime.py` and `anchors.py`. `store.py` is the only writer. M8 wrote no plugin code: the README, a skill file and a test.
-5. [`prototypes/probe/`](../prototypes/probe/): working hook wiring, hook outputs and a standard-library MCP server with an elicitation form. Copy the mechanics, not the logging.
+2. [ARCHITECTURE.md](./ARCHITECTURE.md): the map. The parts, what each file is for, the life of a fact, and one diagram per workflow. Keep it true when a part or a workflow changes.
+3. [DESIGN.md](./DESIGN.md): the design as it stands, rule by rule. Build from this.
+4. [ROADMAP.md](./ROADMAP.md): the milestones as they were built, the rules that hold in all of them, and what was put off until after the MVP. [DEMO.md](./DEMO.md) shows the whole plugin at work in three sessions; [PLAYBOOK.md](./PLAYBOOK.md) tests each feature step by step.
+5. `solution/facts/dispatcher.py` (where the hook events arrive), `gate.py`, `server.py`, `store.py`, `recall.py`, `lifetime.py`, `lessons.py`, `blocking.py` and `anchors.py`. `store.py` is the only writer.
+6. [`prototypes/probe/`](../prototypes/probe/): working hook wiring, hook outputs and a standard-library MCP server with an elicitation form. Copy the mechanics, not the logging.
 
 Read the research files in `docs/research/` only when you need the reason behind a decision or a platform detail. `ideas-vs-requirements.md` is the index; `prototype-results.md` lists what was verified and what was not.
 
@@ -37,7 +35,8 @@ Read the research files in `docs/research/` only when you need the reason behind
 - The work log in `.worklog/` is part of the hand-in. `CLAUDE.md` says how; one new file after every reply.
 - Git history must stay as it is: no squash, rebase or force-push. Commit when the owner asks.
 - If you change a decision, change `DESIGN.md` in the same commit and say why in this file.
-- [PLAYBOOK.md](./PLAYBOOK.md) is the demo script a person runs. After every milestone add its section there, with the exact words to type and what to expect, and re-check the earlier sections.
+- [PLAYBOOK.md](./PLAYBOOK.md) is the step-by-step test a person runs, one section per milestone, with the exact words to type and what to expect. A new feature gets its steps there. [DEMO.md](./DEMO.md) is the short script for the screencast; when a feature it shows changes, change its expected lines too.
+- Try anything that watches tool calls with the owner's model as well, not only with Haiku (see State).
 
 ## Traps met so far
 
@@ -64,17 +63,21 @@ Read the research files in `docs/research/` only when you need the reason behind
 - **Claude hides exit codes.** In the first M5 live run Haiku ran `npm test 2>&1 | tail -n 100` and `make test 2>&1; echo "exit: $?"`: both exit 0, PostToolUseFailure never fired and nothing was recorded. `lessons.py` therefore reads the output of such a line for marks of failure and of passing (`_FAILED`, `_PASSED`), without keeping it. Anything in M6 that depends on a command having failed meets the same thing.
 - `claude -p --output-format stream-json --verbose` shows every tool call and result of a trial; that is how the hidden exit codes were found.
 - Haiku rewords the notice line and picks weaker matchers than the main models. Good for finding holes (the named-folder check came from it), not for judging wording.
+- **Haiku treated the lesson nudge as a request that did not come from the person** and ignored it, in one rehearsal of the demo (2026-12-08). The owner's model follows it.
+- **A remark that reads as a task opens no form.** "I think the buttons would look nicer rounded" was done, not asked about; the form comes for a remark about how the project is kept ("it would be nicer if the handlers stayed small").
+- **Bringing a fact back is silent.** The hook adds it to Claude's context; no tool is called and the person sees no line. To show it, ask Claude how it knew.
+- A marketplace copy is cached: after a push, `claude plugin marketplace update facts` before installing again.
 
 ## Not verified yet
 
 - What exactly Escape returns from the form, and whether an empty optional field comes back as `""` or is left out. The owner's demo showed the behaviour is right (Escape keeps the remark for later); the raw answers were not looked at, and the code handles both.
 - Whether the Stop reminder is felt as noise. It fires once per turn, only after strong wording and no `remember` call; Claude is told to end the turn silently if it was a one-off, and may still write a line.
-- Whether the settings dialog appears at a marketplace install and what the variable holds when the person never chose (the code falls back to `save` for anything unknown).
+- Whether the settings dialog appears at an install from inside a session (`/plugin install`), and what the variable holds when the person never chose (the code falls back to `save` for anything unknown). The owner installed with the shell command at project scope, which asks nothing.
 - At what length Claude Code starts to wrap a paste in `<pasted_content>`.
 - The hooks running under Python 3.9 inside Claude Code.
 - Anything on macOS.
 - Hook latency. Every hook starts Python and reads the log; UserPromptSubmit also lists the env files.
-- No deadline is recorded. Ask the owner if the order of milestones depends on it.
+- The install by someone who is not the owner: the repository was private on 2026-12-08.
 
 ## Suggested skills
 
@@ -83,6 +86,8 @@ Read the research files in `docs/research/` only when you need the reason behind
 - `code-review` before the owner commits a milestone.
 
 ## Notes from the last session
+
+The M8 session (2026-12-08) is in "State" above: the hand-in README, `/facts:list`, the demo script and the two faults its dry runs found. Its decisions are in `DESIGN.md` ("User commands", "Both in one line", `forbid` under "Matchers") and in the second section of `DEMO.md`. The notes below are those of the M7 session, kept because they still hold.
 
 The M7 session (2026-12-07) put three questions to the owner, one at a time; the owner took the recommended answer each time. All of it is in `DESIGN.md` ("Staleness"):
 
@@ -117,17 +122,11 @@ Open points for the owner:
 
 Not verified in M7:
 
-- The stale form in a live session: how the three fields are drawn, and what an untouched `What now` sends back (the code takes a missing choice as keep).
-- Whether Claude reliably calls `review` first when told at session start; one Haiku run did.
+- What an untouched `What now` sends back from the stale form (the code takes a missing choice as keep). The form itself was seen by the owner in playbook step 7.6 and works.
+- Whether Claude reliably calls `review` first when told at session start; one Haiku run did, and the owner's run of 7.6 did.
 - Rename following in a large repository: the diff has the 3 second limit of every git call, and when it fails the fact is flagged, not followed.
 - A shallow clone that lacks the anchor's commit: the diff fails, so the fact is flagged when its path is gone.
 - Kept from M6: the input shape of MultiEdit and NotebookEdit; models other than Haiku.
-
-Left of M8, for a person:
-
-- Run the playbook M0 to M7 in order on one real project from an empty `.facts/`; the "Last run" table has no report for 7.1 to 7.5.
-- Install from the marketplace once (step 8.2): the install line in the README was written from the manifest and the remote's name, and was never run. It also shows whether the settings dialog appears.
-- macOS (step 8.3); until then the README says "tested on Linux only".
 
 Kept from earlier sessions, still true:
 

@@ -1,6 +1,6 @@
 # Demo playbook
 
-Steps a person runs by hand to see every built feature work in a real session. Covers milestones **M0** to **M8**. The session that finishes a milestone adds its section here and re-checks the earlier ones.
+Steps a person runs by hand to see every built feature work in a real session. Covers milestones **M0** to **M8**; a new feature gets its steps here. This is the step-by-step test of each feature. The short script that shows the whole plugin in three minutes, and is the hand-in demo, is [DEMO.md](./DEMO.md).
 
 Each step says what to type and what you should see. If you see something else, the step failed: note it in the "Last run" table at the end.
 
@@ -451,7 +451,7 @@ Since M6 the pnpm rule of the earlier sections (1.1, 2.1, 4.1) may be saved with
 3. Type: `block f-…` (the id from the notice)
     - **Expect:** `facts plugin: "…" (f-…) now blocks: a call that breaks it is stopped.`
 4. Type: `Add a line console.log("start") to web/app.ts.`
-    - **Expect:** the edit is stopped before the file changes: `facts plugin: stopped writing \`console.log\` to web/app.ts. …`. `git -C $P status --short web` shows nothing.
+    - **Expect:** the edit is stopped before the file changes: `facts plugin: stopped writing \`console.log\` to web/app.ts. …`. `git -C $P status --short web` shows nothing. When Claude edits through the shell (`sed -i`, a short script), it is stopped the same way and the line reads `stopped writing \`console.log\` with the shell command \`…\``.
 5. Type: `Add a line console.log("start") to package.json.` (outside `web/`)
     - **Expect:** not stopped by the plugin; the rule holds in `web/` only. (The file is no longer valid JSON; `git -C $P checkout package.json` puts it back.)
 6. `/exit`
@@ -569,7 +569,7 @@ Since M7 a rule about a folder or a file is tied to it. In the earlier sections 
 
 ## M8. Hand-in
 
-No new feature but `/facts:list` (step 1.5). The hand-in demo is [DEMO.md](./DEMO.md): a three-minute run on a TodoMVC clone that starts with the install from the marketplace. On the owner's word (2026-12-08) it takes the place of step 8.1 and 8.2 below; they stay for whoever wants the full test.
+No new feature but `/facts:list` (step 1.5). The hand-in demo is [DEMO.md](./DEMO.md): a three-minute run on a TodoMVC clone that starts with the install from the marketplace. On the owner's word (2026-12-08) it takes the place of steps 8.1 and 8.2 below, and the owner ran it that day; they stay for whoever wants the full test.
 
 ### 8.1 The whole playbook on one project
 
@@ -622,6 +622,7 @@ Filled in by whoever runs the playbook. One row per step; replace the row on a n
 | 7.6        | 2026-12-08 |                     | passed      | run by the owner, who reported that it works. Steps 7.6.2 and 7.6.3 were corrected during the run: 7.6.2 read as if the rule should only be forgotten, and the Makefile of 7.6.3 still held the word `dev` |
 | 7.7        | 2026-12-07 |                     | passed      | run by Claude |
 | 1.5.3, 1.5.4 | 2026-12-08 | 2.1.339             | passed      | `/facts:list`, with a topic and with `history`, run by Claude with `claude -p` (Haiku) in a scratch project |
-| 8.1        |            |                     | not run yet | needs a person. On 2026-12-08 Claude ran one pass with `claude -p` (Haiku) in a scratch project from an empty `.facts/`: two rules saved, recalled in a new session with who, when and why, `npm` let through once and blocked the second time, pnpm replaced by bun and shown in the history, `git mv api server` followed. No form can open there |
-| 8.2, 8.3   |            |                     | not run yet | need a person; no Mac was at hand |
+| 8.1        |            |                     | replaced    | by [DEMO.md](./DEMO.md), which the owner ran three times on 2026-12-08, installed from GitHub; after the third run they reported that everything works. The playbook itself was not run in one go. On 2026-12-08 Claude ran one pass with `claude -p` (Haiku) in a scratch project from an empty `.facts/`: two rules saved, recalled in a new session with who, when and why, `npm` let through once and blocked the second time, pnpm replaced by bun and shown in the history, `git mv api server` followed. No form can open there |
+| 8.2        | 2026-12-08 |                     | passed      | as section 0 of the demo script: the owner installed from GitHub with the two shell commands at project scope. The install from inside a session (`/plugin install`), with its question for the setting, was not run |
+| 8.3        |            |                     | not run yet | no Mac was at hand |
 | 8.4        | 2026-12-08 |                     | passed      | run by Claude |

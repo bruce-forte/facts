@@ -42,6 +42,7 @@ solution/
     secrets.py                   refuse-on-write check
     lifetime.py                  the temporary-word list, lifetime checks, the sweep at session start
     lessons.py                   which check failed and what later passed; the nudge; evidence
+    blocking.py                  what breaks a rule; reminder, then deny; allow and block
     anchors.py                   path, symbol, rename follow
     recall.py                    matching, ranking, budget, once per session
     render.py                    FACTS.md and injected text
@@ -135,7 +136,7 @@ In the user's project, and nowhere else:
 - Sweep at SessionStart and a check before a fact is shown: an unambiguous git rename updates the anchor with a notice; path or symbol gone flags the fact stale, recalls it with a warning and opens the form (update, retire, keep): Claude is told at session start to call `review`, once a day (owner's decision); changed content adds a soft note only.
 - Demo: move the `api/` folder with `git mv`; the rule follows. Delete a file a rule is anchored to; the next session flags it and asks.
 
-**M8. Hand-in.** Built 2026-12-08. The full run of the playbook by a person on one project, from an empty `.facts/`, is still open; so is macOS, which no machine here could check, and the README says so.
+**M8. Hand-in.** Built 2026-12-08. The owner ran the demo script three times that day and reported after the third that everything works; the first two runs found two faults in the plugin, both fixed (a lesson when both commands ran in one shell line; forbidden text written by a shell command). macOS was not checked, no machine here could, and the README says so. The full run of the playbook was replaced by the demo script (below).
 
 - `README.md`: what the plugin does, how to install it, every file it writes and where, "no network calls", the Python requirement, the vendored package and its licence, credit to Trail.
 - Run the demos of M0 to M7 in order on one real project through `./try-plugin`, from an empty `.facts/`.

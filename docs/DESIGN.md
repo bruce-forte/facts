@@ -1,8 +1,8 @@
 # Design of the `facts` plugin
 
-The design as it stands on 2026-12-06, with every later amendment folded in. Read this before building. It says what was decided, not why; the reasons and the evidence are in [research/ideas-vs-requirements.md](./research/ideas-vs-requirements.md) and the files it links. The build order is in [ROADMAP.md](./ROADMAP.md). If this file and a research file disagree, this file is the newer one.
+The design as it stands on 2026-12-06, with every later amendment folded in. Read this before building. It says what was decided, not why; the reasons and the evidence are in [research/ideas-vs-requirements.md](./research/ideas-vs-requirements.md) and the files it links. The build order is in [ROADMAP.md](./ROADMAP.md); how the parts fit together, with diagrams, is in [ARCHITECTURE.md](./ARCHITECTURE.md). If this file and a research file disagree, this file is the newer one.
 
-Milestones M0 to M7 are built: the launcher, the dispatcher, the store, the event schema, the secret check, the MCP server with `remember`, `list`, `forget` and `review`, the quote check, recall, the form for doubtful remarks, the pending list, the capture nudge, the one setting, lifetimes, the sweep that ends facts at session start, replacing a fact with look-alikes and `supersedes`, lessons from a check that failed and then passed, the block of a rule that was broken twice, and anchors with rename following and the form for a fact whose code is gone. Only the hand-in (M8) is left. Parts marked "verified" were checked in a running Claude Code 2.1.337 on Linux ([research/prototype-results.md](./research/prototype-results.md)); the rest is design.
+All milestones, M0 to M8, are built: the launcher, the dispatcher, the store, the event schema, the secret check, the MCP server with `remember`, `list`, `forget` and `review`, the quote check, recall, the form for doubtful remarks, the pending list, the capture nudge, the one setting, lifetimes, the sweep that ends facts at session start, replacing a fact with look-alikes and `supersedes`, lessons from a check that failed and then passed, the block of a rule that was broken twice, anchors with rename following and the form for a fact whose code is gone, and the `/facts:list` command. The MVP is done; what was put off is under "After the MVP" in the roadmap. Parts marked "verified" were checked in a running Claude Code 2.1.337 on Linux ([research/prototype-results.md](./research/prototype-results.md)); the rest is design.
 
 ## What it is
 
@@ -184,7 +184,7 @@ Written by Claude in `remember`, validated by the plugin: relative, no `..`, a p
 
 Built in M6. The four points marked "owner" were decided by the owner on 2026-12-07, one question at a time; the rest was put to the owner as one list and accepted.
 
-**A violation** is a tool call that breaks what a current fact forbids (owner), in the main conversation or in a subagent. It is looked for on PreToolUse, where the exit code does not matter.
+**A violation** is a tool call that breaks what a current fact forbids (owner), in the main conversation or in a subagent: a forbidden command, or a forbidden text that a file tool or a writing shell command would put into a file the rule covers (see `forbid` under "Matchers"). It is looked for on PreToolUse, where the exit code does not matter.
 
 - First: the call goes through. `fact.violated` is written (`tool`, and `matched`: the entry, never the command or the content), Claude gets a reminder with the result, the person one line.
 - Second, in any session and on any checkout that has the log (owner: the count is shared): `fact.violated` and `fact.promoted`, and the call is denied (verified: a deny holds in bypass-permissions mode).
