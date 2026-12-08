@@ -194,6 +194,11 @@ def typed_phrases(store, session, said):
     wanted = phrases(said)
     if not wanted:
         return "", []
+    with store.locked():   # a pass is not given while a call is using one up
+        return _do_phrases(store, session, wanted)
+
+
+def _do_phrases(store, session, wanted):
     current = dict((fact["fact"], fact) for fact in store.current())
     notes, lines = [], []
     for verb, identity in wanted:

@@ -198,7 +198,13 @@ def handle(event, payload, store):
             return {"hookSpecificOutput": {"hookEventName": event, "permissionDecision": "allow",
                                            "permissionDecisionReason": "a tool of the facts plugin"}}
         hook_event = Event(event, store.project, tool=tool, tool_input=tool_input)
-        outcome = blocking.decide(store, session, tool, hook_event.tool_input, _breaches(hook_event, store))
+        breaches = _breaches(hook_event, store)
+        if breaches:
+            # The calls of a batch each read the log before another wrote: count them one at a time.
+            with store.locked():
+                outcome = blocking.decide(store, session, tool, hook_event.tool_input, _breaches(hook_event, store))
+        else:
+            outcome = blocking.decide(store, session, tool, hook_event.tool_input, breaches)
         recall.mark_seen(store, session, outcome.facts, agent)
         if outcome.deny:
             # Only a deny changes the call at hand; context would arrive with its result.
@@ -214,7 +220,8 @@ def handle(event, payload, store):
         if agent:
             return None   # nothing is captured from a subagent
         from facts import lessons
-        text = lessons.observe(store, session, payload, event == "PostToolUseFailure")
+        with store.locked():
+            text = lessons.observe(store, session, payload, event == "PostToolUseFailure")
         return _context(event, text) if text else None
     if event == "Stop":
         # One reminder per turn, and only for wording that is rarely a one-off.

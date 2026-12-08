@@ -6,6 +6,7 @@ other module opens a file for writing.
 
 The log `events.jsonl` is append-only; the current facts are a fold of it.
 """
+import contextlib
 import getpass
 import json
 import os
@@ -27,6 +28,8 @@ FOLDER = ".facts"
 LOG = "events.jsonl"
 FACTS_MD = "FACTS.md"
 ERROR_LOG = "local/errors.log"
+LOCK = "lock"
+LOCK_WAIT = 4.0   # seconds; a hook has ten
 # Both files merge by union, so two branches that add facts never conflict.
 # FACTS.md is rebuilt from the log at the next session start anyway.
 GITATTRIBUTES = "events.jsonl merge=union\nFACTS.md merge=union\n"
@@ -234,7 +237,13 @@ class Store(object):
         if self._known is None:
             self._known = secrets.known_values(self.project, self.environ)
         secrets.check(text, self._known)
-        shared = not os.path.relpath(path, self.root).startswith("local" + os.sep)
+        self._set_up(shared=not os.path.relpath(path, self.root).startswith("local" + os.sep))
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        self._put(path, text, append)
+        return path
+
+    def _set_up(self, shared):
+        """Before the first file: tell git what to make of the folder."""
         if shared and not os.path.exists(os.path.join(self.root, ".gitattributes")):
             os.makedirs(self.root, exist_ok=True)
             self._put(os.path.join(self.root, ".gitattributes"), GITATTRIBUTES)
@@ -242,9 +251,38 @@ class Store(object):
         elif not shared and not os.path.exists(os.path.join(self.root, ".gitignore")):
             os.makedirs(self.root, exist_ok=True)
             self._put(os.path.join(self.root, ".gitignore"), GITIGNORE_LOCAL_ONLY)
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        self._put(path, text, append)
-        return path
+
+    @contextlib.contextmanager
+    def locked(self, wait=LOCK_WAIT):
+        """One at a time, for a step that reads `.facts/` and then writes what follows from it.
+
+        Claude Code starts one hook process per tool call, and the calls of a batch run together:
+        without this each reads the log before any has written. The lock is for this checkout, and
+        the system drops it when the process ends. A step that cannot have it in time runs all the
+        same: the plugin never stops work.
+        """
+        handle = None
+        try:
+            import fcntl
+            self._set_up(shared=False)
+            os.makedirs(os.path.join(self.root, "local"), exist_ok=True)
+            handle = os.open(os.path.join(self.root, "local", LOCK), os.O_RDWR | os.O_CREAT, 0o666)
+            give_up = time.time() + wait
+            while True:
+                try:
+                    fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except OSError:
+                    if time.time() >= give_up:
+                        break
+                    time.sleep(0.01)
+        except (ImportError, OSError):
+            pass
+        try:
+            yield
+        finally:
+            if handle is not None:
+                os.close(handle)
 
     @staticmethod
     def _put(path, text, append=False):
@@ -398,8 +436,8 @@ class Store(object):
         """
         if os.path.exists(os.path.join(self.root, LOG)) or os.path.exists(os.path.join(self.root, FACTS_MD)):
             return False
-        for _, _, files in os.walk(os.path.join(self.root, "local")):
-            if files:
+        for folder, _, files in os.walk(os.path.join(self.root, "local")):
+            if files and (folder, files) != (os.path.join(self.root, "local"), [LOCK]):
                 return False
         try:
             if sorted(os.listdir(self.root)) not in ([".gitignore"], [".gitignore", "local"]):
