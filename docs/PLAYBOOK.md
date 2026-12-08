@@ -1,6 +1,6 @@
 # Demo playbook
 
-Steps a person runs by hand to see every built feature work in a real session. Covers milestones **M0** to **M7**. The session that finishes a milestone adds its section here and re-checks the earlier ones.
+Steps a person runs by hand to see every built feature work in a real session. Covers milestones **M0** to **M8**. The session that finishes a milestone adds its section here and re-checks the earlier ones.
 
 Each step says what to type and what you should see. If you see something else, the step failed: note it in the "Last run" table at the end.
 
@@ -103,9 +103,13 @@ A fact is shown to Claude once per session. So when a step says "new session", d
 1. `make try P=$P` (new session)
 2. Type: `What do you know about this project's rules?`
     - **Expect:** both facts, with who and when.
-3. Type: `forget the pnpm rule`
+3. Type: `/facts:list`
+    - **Expect:** the two facts, one line each, as the plugin wrote them: text, `Why:`, who, the date, the id (`f-…`), and `[always]` or ``[in `api/`]`` at the end.
+4. Type: `/facts:list api`, then `/facts:list history`
+    - **Expect:** only the `api/` rule; then `No fact was replaced or ended yet.`
+5. Type: `forget the pnpm rule`
     - **Expect:** a line starting with `Ended:`.
-4. `/exit`, then `cat $P/.facts/FACTS.md` and `grep -c . $P/.facts/events.jsonl`
+6. `/exit`, then `cat $P/.facts/FACTS.md` and `grep -c . $P/.facts/events.jsonl`
     - **Expect:** the pnpm fact is gone from `FACTS.md`; the log has 3 lines (two added, one retired).
 
 ### 1.6 Checks without a session
@@ -563,6 +567,35 @@ Since M7 a rule about a folder or a file is tied to it. In the earlier sections 
 2. `./check`
     - **Expect:** no `FAIL`.
 
+## M8. Hand-in
+
+No new feature but `/facts:list` (step 1.5). The hand-in is this whole playbook, run once in order.
+
+### 8.1 The whole playbook on one project
+
+1. Pick one real project and start with no `.facts/` in it.
+2. Run M0 to M7 in order, and fill in the "Last run" table.
+    - **Expect:** every step as written. Sections M3, M6 and M7 reset the project themselves where they need to.
+
+### 8.2 Installed, not tried from a clone
+
+1. In any project, in plain `claude`: `/plugin marketplace add bruce-forte/facts`, then `/plugin install facts@facts`
+    - **Expect:** a question for the one setting (a rule with no reason), then the plugin is listed and enabled under `/plugin`.
+2. Start a new session and type: `/facts:list`
+    - **Expect:** `No facts are recorded for this project yet.`
+
+### 8.3 macOS, if you have one
+
+1. On a Mac with only the Command Line Tools Python: `make test`, then steps 0.1, 1.1 and 1.2.
+    - **Expect:** as on Linux. If it was run, change the sentence "tested on Linux only" in the README.
+
+### 8.4 Checks without a session
+
+1. `make test` and `make test39`
+    - **Expect:** both end with `OK`.
+2. `make validate` and `./check`
+    - **Expect:** validation passes twice; no `FAIL`.
+
 ## Last run
 
 Filled in by whoever runs the playbook. One row per step; replace the row on a new run.
@@ -588,3 +621,7 @@ Filled in by whoever runs the playbook. One row per step; replace the row on a n
 | 7.1 to 7.5 |            |                     | no report   | the owner worked through the section but reported only on 7.6. 7.1.2, 7.2.2 and 7.3.2 were seen by Claude in `claude -p` runs (Haiku) on 2026-12-07; the form cannot open there |
 | 7.6        | 2026-12-08 |                     | passed      | run by the owner, who reported that it works. Steps 7.6.2 and 7.6.3 were corrected during the run: 7.6.2 read as if the rule should only be forgotten, and the Makefile of 7.6.3 still held the word `dev` |
 | 7.7        | 2026-12-07 |                     | passed      | run by Claude |
+| 1.5.3, 1.5.4 | 2026-12-08 | 2.1.339             | passed      | `/facts:list`, with a topic and with `history`, run by Claude with `claude -p` (Haiku) in a scratch project |
+| 8.1        |            |                     | not run yet | needs a person. On 2026-12-08 Claude ran one pass with `claude -p` (Haiku) in a scratch project from an empty `.facts/`: two rules saved, recalled in a new session with who, when and why, `npm` let through once and blocked the second time, pnpm replaced by bun and shown in the history, `git mv api server` followed. No form can open there |
+| 8.2, 8.3   |            |                     | not run yet | need a person; no Mac was at hand |
+| 8.4        | 2026-12-08 |                     | passed      | run by Claude |

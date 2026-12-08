@@ -318,7 +318,7 @@ Our own patterns, written from scratch. No code or tables are copied from Trail;
 
 ## User commands
 
-`/facts:review`, and plain language through the MCP tools ("forget the pnpm rule", "what do you know about tests?"). The readable list is `.facts/FACTS.md`.
+`/facts:list` (a skill that tells Claude to call the `list` tool once and show the result as it is; a word after it becomes `about`, `history` becomes `history: true`; added in M8 on the owner's word, because the ids for `allow` and `block` had no official place to be read), `/facts:review`, and plain language through the MCP tools ("forget the pnpm rule", "what do you know about tests?"). The readable list is `.facts/FACTS.md`.
 
 ## Signals from Claude Code (verified)
 

@@ -1,16 +1,19 @@
 # Handoff
 
-Updated 2026-12-08, at the end of the M7 session. M7 is built, tested and committed; the owner ran its demo and reported that step 7.6 works. Each milestone is built in a fresh session; the session that finishes a milestone rewrites the "State" and "Notes from the last session" sections of this file.
+Updated 2026-12-08, at the end of the M8 session. M0 to M8 are built; M8 (the hand-in README and `/facts:list`) is not committed yet. What is left needs a person: the full run of the playbook, an install from the marketplace, macOS. Each milestone is built in a fresh session; the session that finishes a milestone rewrites the "State" and "Notes from the last session" sections of this file.
 
 ## State
 
-- **Next: milestone M8**, the hand-in, in [ROADMAP.md](./ROADMAP.md).
+- **Next: the owner's part of M8** (PLAYBOOK.md, section M8): the whole playbook on one project from an empty `.facts/` (8.1), an install from the marketplace (8.2), macOS if a machine is there (8.3). Then commit and push. After that the MVP is done; "After the MVP" in [ROADMAP.md](./ROADMAP.md) and the owner's review notes are what is left.
+- M8, built 2026-12-08: the README in its hand-in form ("What it does", install with the real repository name, a table of commands, "Limits", `git` under "What it needs", the list of local git commands under "Network calls", "tested on Linux only"); `/facts:list` (`solution/skills/list/SKILL.md`, asked for by the owner, from their review notes; no plugin code changed, the skill calls the `list` tool); `tests/test_skills.py`; playbook steps 1.5.3 and 1.5.4 and section M8. 297 tests pass on Python 3.14 and 3.9; `make validate` passes.
+- M8 was tried by Claude with `claude -p` (Haiku, Claude Code 2.1.339) in a scratch git project from an empty `.facts/`: two rules saved; `/facts:list`, `/facts:list api` and `/facts:list history` each made one `list` call with the right arguments and showed the lines as they came; a new session named pnpm with who, when and why; `npm` passed once with a reminder and was blocked the second time; "we moved to bun" replaced the pnpm rule and the history showed it; `git mv api server` wrote `fact.anchor_moved`. No form can open under `-p`.
+- M8 is **not committed**. Commit when the owner asks; run `trail check` first.
 - Built: M0 to M7. M7 added to `solution/`: `facts/anchors.py` (making anchors, what is gone, rename following, the sweep, the check before a fact is shown), `anchors` in the `remember` schema and in `gate.admit`, the anchor sweep and the two notes (`MOVED`, `STALE`) in `dispatcher.py`, the stale form and `review` with `stale` in `server.py`, `_move` in the fold (`store.py`), `anchors` on `fact.unstale` in the event schema, `render.moved`, `render.stale` and the two notes on a fact's line. New tests: `tests/test_anchors.py`. 294 tests pass on Python 3.14 and 3.9.
 - M7 was tried by Claude with `claude -p` (Haiku) in a scratch git project, with the flags of `try-plugin`, three runs: the `api/` rule and a rule on `api/legacy.ts` were saved with one anchor each; after `git mv api server/api` (not committed) the next start wrote two `fact.anchor_moved`, showed both lines, and `FACTS.md` listed the rules under `server/api/`; after the file was removed the start wrote `fact.stale`, and Claude called `review` with `stale: true` before answering (the form cannot open under `-p`, so the answer was "left as it is").
 - The owner ran the M7 demo on 2026-12-07 and 2026-12-08 and reported that 7.6 (the stale form) works; there is no report on 7.1 to 7.5. Two playbook steps were wrong and were corrected during the run (7.6.2, 7.6.3); the plugin was right both times.
 - `./check`: no FAIL.
 - M7 is committed (the owner asked on 2026-12-08). The owner added two notes on M7 to `REVIEW_NOTES.md` (the form for moved things is a chore; staleness by a small model instead of the word search): not acted on, they wait for the owner's word.
-- [REVIEW_NOTES.md](./REVIEW_NOTES.md) holds the owner's notes: two from M1 with empty resolutions, one from M3 on the wording "for good", the M5 note on step 5.1.4 (settled), and a wish under "Misc" for a command that lists the facts, such as `/facts:list`. Do not act on them unasked.
+- [REVIEW_NOTES.md](./REVIEW_NOTES.md) holds the owner's notes: two from M1 with empty resolutions, one from M3 on the wording "for good", the M5 note on step 5.1.4 (settled), and under "Misc" a wish for `/facts:list` (built in M8 on the owner's word; the note itself was left as the owner wrote it), for `allow` and `block` without typing an id, for a lighter way to update moved facts, and for a small model in the staleness and `ask` checks. Do not act on them unasked. The last one meets two standing decisions (no network call, no second judge model): put that to the owner before building it.
 - A helper agent wrote `.worklog/2026-12-07T082809Z-userconfig-docs-facts.md` although only the main conversation keeps the log. It was left in place, because entries are never deleted.
 
 ## Read first, in this order
@@ -18,7 +21,7 @@ Updated 2026-12-08, at the end of the M7 session. M7 is built, tested and commit
 1. [INSTRUCTIONS.md](./INSTRUCTIONS.md): the challenge and its acceptance rows.
 2. [DESIGN.md](./DESIGN.md): the design as it stands. Build from this.
 3. [ROADMAP.md](./ROADMAP.md): your milestone, its demo, and the rules that hold in every milestone.
-4. `solution/facts/dispatcher.py` (where the hook events arrive), `gate.py`, `server.py`, `store.py`, `lifetime.py` and `anchors.py`. `store.py` is the only writer. M8 writes no plugin code unless the demos find a fault: it is the README, the full run of the playbook, and the macOS check.
+4. `solution/facts/dispatcher.py` (where the hook events arrive), `gate.py`, `server.py`, `store.py`, `lifetime.py` and `anchors.py`. `store.py` is the only writer. M8 wrote no plugin code: the README, a skill file and a test.
 5. [`prototypes/probe/`](../prototypes/probe/): working hook wiring, hook outputs and a standard-library MCP server with an elicitation form. Copy the mechanics, not the logging.
 
 Read the research files in `docs/research/` only when you need the reason behind a decision or a platform detail. `ideas-vs-requirements.md` is the index; `prototype-results.md` lists what was verified and what was not.
@@ -117,10 +120,11 @@ Not verified in M7:
 - A shallow clone that lacks the anchor's commit: the diff fails, so the fact is flagged when its path is gone.
 - Kept from M6: the input shape of MultiEdit and NotebookEdit; models other than Haiku.
 
-For M8:
+Left of M8, for a person:
 
-- The README has a paragraph per milestone under "Status"; M8 turns it into the hand-in README (every file written and where, no network calls, the Python requirement, the vendored package and its licence, credit to Trail).
 - Run the playbook M0 to M7 in order on one real project from an empty `.facts/`; the "Last run" table has no report for 7.1 to 7.5.
+- Install from the marketplace once (step 8.2): the install line in the README was written from the manifest and the remote's name, and was never run. It also shows whether the settings dialog appears.
+- macOS (step 8.3); until then the README says "tested on Linux only".
 
 Kept from earlier sessions, still true:
 

@@ -4,13 +4,13 @@ A Claude Code plugin that keeps a project's facts: decisions, rules and lessons,
 
 It is an entry for the "Never say it twice" challenge. The brief is in [docs/INSTRUCTIONS.md](docs/INSTRUCTIONS.md), the design in [docs/DESIGN.md](docs/DESIGN.md), the build order in [docs/ROADMAP.md](docs/ROADMAP.md).
 
-## Status
+## What it does
 
-Work in progress. Built so far (milestones M0 to M7):
+All six jobs of the brief are built. Tested on Linux only, with Claude Code 2.1 and Python 3.14 and 3.9; macOS was not tried (see "What it needs").
 
 - **Remembering.** When you state a lasting rule or decision in your own words ("we use pnpm, never npm"), Claude saves it through the plugin's `remember` tool and shows a one-line notice with an undo. The plugin checks the quote against what you typed in the session: words you did not type, pasted text and anything a subagent says are refused.
 - **Bringing back.** In a later session the fact returns by itself, with who said it, when and why: always-on facts at session start, the others when your request, a file or a command matches. A rule about `api/` comes up when work touches `api/` and nowhere else. Each fact is shown once per session, at most two per event.
-- **Asking.** "What do you know about tests?" and "forget the pnpm rule" work in plain language. The list for people is `.facts/FACTS.md`.
+- **Asking.** `/facts:list` shows every fact that holds, with who, when, why and its id; `/facts:list tests` narrows it, `/facts:list history` shows what was replaced or ended. "What do you know about tests?" and "forget the pnpm rule" work in plain language too. The list for people is `.facts/FACTS.md`.
 
 - **Keeping non-facts out.** A clear rule ("always", "never", "we use", …) is saved at once. A remark that may not be meant to last ("I think it would be nicer if …") opens a small form with your words, an editable text and an optional why: accept saves it, decline drops it for good, Escape keeps it for later. `/facts:review` goes through what waits. At most three such forms open per session. What waits or was declined stays on your machine, in `.facts/local/`.
 
@@ -27,11 +27,33 @@ Work in progress. Built so far (milestones M0 to M7):
 ## Install
 
 ```
-/plugin marketplace add <owner>/<repo>
-/plugin install facts
+/plugin marketplace add bruce-forte/facts
+/plugin install facts@facts
 ```
 
+or in one step: `/plugin install facts --marketplace bruce-forte/facts`. Then start a new session. Nothing else is set up: the first fact creates `.facts/` in the project.
+
 To try it from a clone without installing: `./try-plugin ~/some-project`.
+
+## Commands
+
+| Command | What it does |
+| :- | :- |
+| `/facts:list [topic \| history]` | the facts that hold, or what was replaced or ended |
+| `/facts:review` | one form for each fact that may be out of date and each remark kept for later |
+| `allow f-…` | typed by you: lets the next call past a blocking rule, once |
+| `block f-…` | typed by you: the rule stops the first breach too |
+
+Everything else is plain language: state a rule, "forget the pnpm rule", "what did we use before?".
+
+## Limits
+
+- A rule can only block what it names: a command, or a text written to a file. "Leave `pricing/` alone" is brought up where it applies, but cannot be enforced.
+- Text written through a shell command is not checked against forbidden text.
+- A squash merge and a plain `mv` are not seen through local git: the rule is then ended or moved by you ("forget …", the form).
+- A name in a file is searched as a whole word, with no parser: a name that is gone as a function but still stands in a comment is not noticed.
+- Marks of a failed check are read in English only.
+- Interactive sessions only: the forms need a person.
 
 ## Setting
 
@@ -45,8 +67,9 @@ One, asked for when the plugin is installed (change it later with `/plugin confi
 
 ## What it needs
 
-- Linux or macOS, in an interactive Claude Code session.
+- Linux or macOS, in an interactive Claude Code session. It was tested on Linux only; on macOS it is written to work (plain `sh`, standard library Python) but was never run.
 - `python3`, version 3.9 or newer, on the PATH. On macOS the Command Line Tools provide it.
+- `git`, for who said a fact, branch conditions and renames. Without it facts are still kept; those checks do nothing.
 
 Nothing is installed or downloaded. If `python3` is missing or the plugin fails, it shows one warning and Claude Code carries on without it; the plugin never stops your work because of its own fault.
 
@@ -72,7 +95,7 @@ Everything the plugin writes goes through one function, which first checks the t
 
 ## Network calls
 
-None. The plugin makes no network call, sends no telemetry and checks for no updates.
+None. The plugin makes no network call, sends no telemetry and checks for no updates. Its git commands are local ones (`config`, `rev-parse`, `symbolic-ref`, `show-ref`, `for-each-ref`, `merge-base`, `diff`, `ls-files`, `grep`); it never fetches or pushes. The only network call in this repository is a development task, `make vendor`, which downloads the pinned validator again; it is not part of the plugin and never runs for a user.
 
 ## Third-party code
 
