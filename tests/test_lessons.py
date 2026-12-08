@@ -92,6 +92,42 @@ class Observe(helper.ProjectCase):
         self.assertIn("saved at once", nudge)
         self.assertNotIn("Missing script", self.read(".facts", "local", "session", "s1", "checks.json"))
 
+    def test_both_commands_in_one_line_are_weak_evidence(self):
+        # Seen in the owner's dry run of the demo: Claude tried the command and its replacement in one call.
+        nudge = self.see({"command": 'npm run build 2>&1 | tail -5; echo "---"; npm run build:css 2>&1 | tail -3'},
+                         tool_response={"stdout": 'npm error Missing script: "build"\nnpm error To see a list of '
+                                                  'scripts, run:\n---\n≈ tailwindcss v4.3.5\n\nDone in 30ms'})
+        item, = self.found()
+        self.assertEqual((item["check"], item["failed"], item["passed"], item["strong"]),
+                         ("build", "npm run build", "npm run build:css", False))
+        self.assertIn("asks the person", nudge)
+        self.assertNotIn("Missing script", self.read(".facts", "local", "session", "s1", "checks.json"))
+
+    def test_one_line_without_pipes_is_read_the_same_way(self):
+        nudge = self.see({"command": "npm run build; npm run build:css"},
+                         tool_response={"stdout": 'npm error Missing script: "build"\nDone in 30ms'})
+        self.assertFalse(self.found()[0]["strong"])
+        self.assertIn("asks the person", nudge)
+
+    def test_one_line_is_no_pair_without_a_pass_after_the_last_failure(self):
+        line = {"command": "npm run build 2>&1 | tail -5; npm run build:css 2>&1 | tail -3"}
+        # nothing after the failure says that the second one passed
+        self.assertIsNone(self.see(line, tool_response={"stdout": 'Done in 3ms\nnpm error Missing script: "build"'}))
+        self.assertEqual(self.found(), [])
+        # the failure is booked for the command that was tried first, so the other one can still pass later
+        nudge = self.see({"command": "npm run build:css"})
+        item, = self.found()
+        self.assertEqual((item["failed"], item["passed"], item["strong"]),
+                         ("npm run build", "npm run build:css", True))
+        self.assertIn("saved at once", nudge)
+
+    def test_two_different_checks_or_the_same_command_twice_are_no_pair(self):
+        self.assertIsNone(self.see({"command": "npm test | tail; npm run lint | tail"},
+                                   tool_response={"stdout": "1 failed\nlint ok"}))
+        self.assertIsNone(self.see({"command": "make build | tail; make build | tail"},
+                                   tool_response={"stdout": "make: *** [build] Error 1\ndone"}))
+        self.assertEqual(self.found(), [])
+
     def test_a_hidden_pass_without_a_sign_of_it_is_weak(self):
         self.see(NPM, failed=True)
         self.assertIn("asks the person", self.see({"command": "make test | tail -3"},

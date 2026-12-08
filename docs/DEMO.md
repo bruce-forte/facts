@@ -80,7 +80,9 @@ Type:
 Run npm run build.
 ```
 
-- **Expect:** `npm run build` fails (there is no such script), Claude finds and runs `npm run build:css`, which passes. Then a line starting with `Learned:` that names `npm run build:css`.
+- **Expect:** `npm run build` fails (there is no such script), Claude finds and runs `npm run build:css`, which passes. Then one of two things, both right:
+    - Claude ran the two commands in two calls: a line starting with `Learned:` that names `npm run build:css`.
+    - Claude ran both in one shell line (the owner's model did, in the dry run): a small form, `Claude proposes this lesson from its own work`, with `Seen in this session: \`npm run build\` failed, then \`npm run build:css\` passed.` Accept it; a `Learned:` line follows.
 - If Claude stops after the failure and asks, type: `Run npm run build:css then.`
 - If no `Learned:` line comes (a smaller model may ignore the plugin's hint), type: `Remember that: we build with npm run build:css, never npm run build.` A `Remembered:` line comes instead, and step 2.1 works the same.
 - Say: *"Nobody typed that. The plugin saw a check fail and another one pass, and kept how this project really builds. It keeps the two commands, never their output."*
@@ -208,7 +210,8 @@ It adds about twenty seconds.
 On 2026-12-08 Claude ran every prompt of sections 1 to 3 on a copy of the project, with `claude -p` and Haiku, the plugin loaded from this repo (not installed):
 
 - 1.1, 1.3 (as two prompts), 1.5, 2.2, 2.3, 2.4, the start of session 3 and both `/facts:list` forms behaved as written above.
-- 1.2: `npm run build` failed, `npm run build:css` passed and the plugin gave its hint, but Haiku did not record the lesson: once it took the hint for a request that did not come from the person, once it read `package.json` first and never ran the failing command. The lesson itself was shown to work in the owner's M5 demo (playbook 5.1, 5.2). The two fallback lines under 1.2 are for this.
+- 1.2, the owner's dry run (2026-12-08, installed from GitHub): no lesson. Their Claude ran `npm run build | tail; echo; npm run build:css | tail` as one shell line, which the plugin took for one failure. Fixed the same day in `lessons.py` (a line with both commands is a fail-then-pass with weak evidence, so the form asks); shown by unit tests with that very line, not yet by a second dry run. The plugin has to be pushed and installed again before the next take.
+- 1.2, Claude's rehearsal with Haiku: `npm run build` failed, `npm run build:css` passed and the plugin gave its hint, but Haiku did not record the lesson: once it took the hint for a request that did not come from the person, once it read `package.json` first and never ran the failing command. The lesson itself was shown to work in the owner's M5 demo (playbook 5.1, 5.2). The two fallback lines under 1.2 are for this.
 - 2.1 was therefore not seen in this rehearsal.
 - When the decision of 1.3 is saved, the plugin first asks Claude whether it replaces the Tailwind rule (the two sentences share words); Claude answers no and saves it. It costs a second or two and shows nothing on screen.
 - Section 0 was tried with this repo's folder as the marketplace, in a scratch project: both commands succeeded at project scope, and a session started with `START` loaded `facts` and no other plugin of the owner, and answered `/facts:list`. The install from GitHub was not tried.

@@ -148,6 +148,33 @@ def check_of(command, passed=False):
     return (with_task or described)[-1][:3]
 
 
+def _first_check(command):
+    described = [found for found in (_describe(parts) for parts in _segments(command) or []) if found]
+    with_task = [found for found in described if found[3]]
+    return (with_task or described)[0][:3] if described else None
+
+
+def _both_in_one_line(command, output):
+    """((check, prefix, text) that failed, the one that passed) when one shell line ran both, or None.
+
+    Claude often tries a command and its replacement in one line
+    (`npm run build | tail; echo ---; npm run build:css | tail`). The line is such a pair when two of its
+    commands are the same check, the output has a mark of failure, and after the last of them a mark of
+    passing. Only the order of the output says so, so the pass is never a sure one.
+    """
+    described = [found for found in (_describe(parts) for parts in _segments(command) or []) if found]
+    if len(described) < 2:
+        return None
+    last = described[-1]
+    earlier = [found for found in described[:-1] if found[0] == last[0] and found[2] != last[2]]
+    if not earlier:
+        return None
+    marks = list(_FAILED.finditer(output))
+    if not marks or not _PASSED.search(output[marks[-1].end():]):
+        return None
+    return earlier[0][:3], last[:3]
+
+
 # ---- the session's record ----------------------------------------------------------
 
 def _output(payload):
@@ -231,12 +258,23 @@ def observe(store, session, payload, failed):
     command = tool_input.get("command")
     sure = True
     masked = False
-    if not failed and not tool_input.get("run_in_background") and check_of(command, passed=True) is None \
+    masked_line = False
+    pair = None
+    if not failed and not tool_input.get("run_in_background") and isinstance(command, str):
+        pair = _both_in_one_line(command, _output(payload))
+    if pair:
+        # One line ran the command that failed and the one that works: book the first, go on with the second.
+        check, prefix, text = pair[0]
+        state["failed"].append({"check": check, "prefix": prefix, "command": text, "at": now})
+        masked = True
+        sure = False
+    elif not failed and not tool_input.get("run_in_background") and check_of(command, passed=True) is None \
             and check_of(command) is not None:
         # The exit code is not the check's own: the output has to say how it went.
         output = _output(payload)
         if _FAILED.search(output):
             failed = True
+            masked_line = True
         elif not output.strip():
             _save(store, session, state)
             return None
@@ -245,12 +283,18 @@ def observe(store, session, payload, failed):
             sure = _PASSED.search(output) is not None
     if failed:
         described = None if payload.get("is_interrupt") else check_of(command)
+        if described and masked_line:
+            # Which command of the line failed is not known; the first one is the one that was tried first.
+            described = _first_check(command) or described
         if described:
             check, prefix, text = described
             state["failed"].append({"check": check, "prefix": prefix, "command": text, "at": now})
         _save(store, session, state)
         return None
-    described = None if tool_input.get("run_in_background") else check_of(command, passed=not masked)
+    if pair:
+        described = pair[1]
+    else:
+        described = None if tool_input.get("run_in_background") else check_of(command, passed=not masked)
     if not described:
         _save(store, session, state)
         return None

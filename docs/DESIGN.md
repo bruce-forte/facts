@@ -297,6 +297,8 @@ Built in M5. The split into strong and weak evidence is the owner's decision of 
 
 **A hidden exit code.** Claude often runs `npm test 2>&1 | tail` or `make test; echo $?`, which exit 0 whatever the check did (seen in the first live run: nothing was recorded). For a line with a pipe, `||` or a command after the check, the hook reads the output as it arrives: marks of failure (`npm error`, `FAILED`, `2 failed`, `Traceback`, `make: ***`, `exit: 1`, …) make it a failure; otherwise it is a pass, a sure one only with a mark of passing (`passed`, `ok`, `exit: 0`, …). Empty output says nothing.
 
+**Both in one line.** Claude often runs the command and its replacement in one call (`npm run build 2>&1 | tail -5; echo "---"; npm run build:css 2>&1 | tail -3`; seen in the owner's dry run of the demo on 2026-12-08, where it gave no lesson and booked the failure for the wrong command). Such a line is a fail-then-pass by itself when two of its commands are the same check and not the same command, the output has a mark of failure, and a mark of passing comes after the last of them: the first of the two is booked as failed, the last as passed. Only the order of the output says so, so the evidence is always weak and the person is asked. A line with a mark of failure that is no such pair is booked as a failure of its first check (before: its last), so that the other command can still pass in a later call.
+
 **Fail-then-pass.** A failure stays open for 20 watched calls. When the same check passes:
 
 - a file was edited in between: weak evidence (most often an ordinary bug fix);
