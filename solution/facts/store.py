@@ -34,6 +34,13 @@ GITIGNORE = "local/\n"
 # While the folder holds nothing but this checkout's own data, git does not see it at all.
 GITIGNORE_LOCAL_ONLY = "*\n"
 
+# What a fact can be. `superseded` is not written anywhere: a fact is that while its replacement holds.
+STATUSES = ("active", "pending", "retired", "expired", "superseded")
+# The events that end a fact, and the status each leaves it in. An ended fact stays ended.
+ENDS = {"fact.retired": "retired", "fact.expired": "expired"}
+# The breach, counted over every session, from which a rule is promoted and blocks.
+PROMOTE_AT = 2
+
 _SAFE_NAME = re.compile(r"[^A-Za-z0-9_-]")
 _ERROR_LOG_LIMIT = 200 * 1024
 _validator = None
@@ -68,6 +75,46 @@ def _strings(value):
         for item in value:
             for text in _strings(item):
                 yield text
+
+
+# The fields the plugin reads from a line of the log, and what each must be. The log is shared: a line
+# may come from a merge, a hand edit or another version of the plugin, and one that does not fit is
+# skipped, so that it cannot stop every hook of everyone who pulls it.
+_TEXT_FIELDS = ("id", "type", "ts", "fact", "session", "author", "branch", "source", "kind", "text", "quote",
+                "reason", "tier", "enforcement", "supersedes", "from", "to", "tool", "matched")
+_NEEDED = {"fact.added": ("fact", "kind", "text", "author"), "fact.anchor_moved": ("fact", "from", "to")}
+
+
+def _texts(value):
+    return isinstance(value, list) and all(isinstance(item, str) for item in value)
+
+
+def _anchor(value):
+    return isinstance(value, dict) and isinstance(value.get("path"), str) \
+        and all(isinstance(item, str) for item in value.values())
+
+
+def readable(event):
+    """Can the plugin work with this line of the log? Looser than the schema, which is for what we write:
+    a field this version does not know is let through, a known field of the wrong type is not."""
+    if not isinstance(event, dict) or not isinstance(event.get("type"), str) or not isinstance(event.get("ts"), str):
+        return False
+    if any(name in event and not isinstance(event[name], str) for name in _TEXT_FIELDS):
+        return False
+    needed = _NEEDED.get(event["type"], ("fact",) if event["type"].startswith("fact.") else ())
+    if any(not event.get(name) for name in needed):
+        return False
+    matchers = event.get("matchers", {})
+    if not isinstance(matchers, dict) or not all(_texts(entries) for entries in matchers.values()):
+        return False
+    anchors = event.get("anchors", [])
+    if not isinstance(anchors, list) or not all(_anchor(anchor) for anchor in anchors):
+        return False
+    lifetime = event.get("lifetime", {})
+    if not isinstance(lifetime, dict) or any(not isinstance(lifetime.get(name, ""), str)
+                                             for name in ("type", "value", "path", "at")):
+        return False
+    return _texts(event.get("evidence", []))
 
 
 def new_fact_id():
@@ -111,9 +158,15 @@ def fold(events):
     (also true from the second violation on) and `stale`.
     The order of lines in the file does not matter: events are
     taken by time, and a fact is set up before anything that refers to it.
+    A line that stands in the log twice (two branches that both carried it) counts once.
     """
-    ordered = sorted(enumerate(events), key=lambda pair: (pair[1].get("ts", ""), pair[0]))
-    ordered = [event for _, event in ordered]
+    seen = set()
+    ordered = []
+    for _, event in sorted(enumerate(events), key=lambda pair: (pair[1].get("ts", ""), pair[0])):
+        identity = event.get("id")
+        if identity is None or identity not in seen:
+            seen.add(identity)
+            ordered.append(event)
     facts = {}
     for event in ordered:
         if event.get("type") == "fact.added":
@@ -125,16 +178,14 @@ def fold(events):
         state = facts.get(event.get("fact"))
         if state is None or kind == "fact.added":
             continue
-        ended = state["status"] in ("retired", "expired")
+        ended = state["status"] in ENDS.values()
         if kind == "fact.confirmed" and not ended:
             state["status"] = "active"
             for field in ("text", "lifetime", "reason"):
                 if field in event:
                     state[field] = event[field]
-        elif kind == "fact.retired" and not ended:
-            state.update(status="retired", ended=event["ts"], ended_reason=event.get("reason"))
-        elif kind == "fact.expired" and not ended:
-            state.update(status="expired", ended=event["ts"], ended_reason=event.get("reason"))
+        elif kind in ENDS and not ended:
+            state.update(status=ENDS[kind], ended=event["ts"], ended_reason=event.get("reason"))
         elif kind == "fact.violated":
             state["violations"] += 1
             state["last_violation"] = event["ts"]
@@ -152,7 +203,7 @@ def fold(events):
             _move(state, event.get("from"), event.get("to"))
     for state in facts.values():
         # Two branches that each saw one breach merge into two, with no promotion event.
-        if state["violations"] >= 2:
+        if state["violations"] >= PROMOTE_AT:
             state["promoted"] = True
     # A replacement counts while it holds. A pending one replaces nothing;
     # retiring the replacement brings the old fact back (the undo), and so does
@@ -198,8 +249,18 @@ class Store(object):
     @staticmethod
     def _put(path, text, append=False):
         if append:
-            with open(path, "a", encoding="utf-8") as handle:
-                handle.write(text)
+            data = text.encode("utf-8")
+            handle = os.open(path, os.O_RDWR | os.O_APPEND | os.O_CREAT, 0o666)
+            try:
+                # A last line that was cut short (a crash, a hand edit, a merge) would swallow this one.
+                size = os.fstat(handle).st_size
+                if size and os.pread(handle, 1, size - 1) != b"\n":
+                    data = b"\n" + data
+                # One write call: the lines of two hooks that run at the same time do not mix.
+                while data:
+                    data = data[os.write(handle, data):]
+            finally:
+                os.close(handle)
             return
         temporary = "%s.%s.tmp" % (path, uuid.uuid4().hex[:8])
         with open(temporary, "w", encoding="utf-8") as handle:
@@ -229,11 +290,16 @@ class Store(object):
         secrets.check("\n".join(_strings(event)), self._known)
         self._write(LOG, json.dumps(event, ensure_ascii=False, sort_keys=False) + "\n", append=True)
         if type.startswith("fact."):
-            self.write_facts_md()
+            try:
+                self.write_facts_md()
+            except (secrets.SecretRefused, OSError) as error:
+                # The event is in the log, and the log is what counts: the list for people is rebuilt
+                # at the next change. Raising here would tell the caller that nothing was written.
+                self._note_error("FACTS.md", error)
         return event
 
     def events(self):
-        """Every event in the log. Lines that are not JSON objects are skipped."""
+        """Every event in the log. Lines the plugin cannot work with are skipped: see `readable`."""
         result = []
         try:
             with open(os.path.join(self.root, LOG), encoding="utf-8") as handle:
@@ -242,7 +308,7 @@ class Store(object):
                         event = json.loads(line)
                     except ValueError:
                         continue
-                    if isinstance(event, dict) and "type" in event:
+                    if readable(event):
                         result.append(event)
         except OSError:
             pass
@@ -384,6 +450,13 @@ class Store(object):
             self._write(ERROR_LOG, "%s %s %s: %s\n" % (stamp, where, kind, message), append=True)
         except secrets.SecretRefused:
             self._write(ERROR_LOG, "%s %s %s\n" % (stamp, where, kind), append=True)
+
+    def _note_error(self, where, error):
+        """`log_error` for a place that must go on whatever happens."""
+        try:
+            self.log_error(where, error)
+        except Exception:
+            pass
 
     # ---- who and where --------------------------------------------------------
 

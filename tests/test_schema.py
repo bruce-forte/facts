@@ -22,6 +22,8 @@ def added(**changes):
 class Schema(unittest.TestCase):
     def ok(self, item):
         store._validate(item)
+        # What the store writes it must also read back, or a fact would be saved and never seen.
+        self.assertTrue(store.readable(item), item)
 
     def bad(self, item):
         with self.assertRaises(store.InvalidEvent):

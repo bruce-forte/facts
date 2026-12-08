@@ -31,8 +31,9 @@ _SHAPES = [
 ]
 _SHAPES = [(name, re.compile(pattern)) for name, pattern in _SHAPES]
 
+# `auth`, but not `author`: GIT_AUTHOR_NAME holds the name every event is signed with.
 _SECRET_NAME = re.compile(
-    r"(?i)(key|token|secret|passw|pwd|credential|auth|private|signature|cookie|session|dsn|salt)")
+    r"(?i)(key|token|secret|passw|pwd|credential|auth(?!or(?!i))|private|signature|cookie|session|dsn|salt)")
 _ENV_LINE = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_.-]*)\s*=\s*(.*?)\s*$")
 _CANDIDATE = re.compile(r"[A-Za-z0-9_+=-]{24,}")
 _HEX = re.compile(r"(?i)^(?:0x)?[0-9a-f]+$")

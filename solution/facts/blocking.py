@@ -21,7 +21,7 @@ from . import store as store_module
 from . import typed
 
 PASSES = "passes.json"
-THRESHOLD = 2
+THRESHOLD = store_module.PROMOTE_AT
 SHOWN = 80
 
 # The text a file tool is about to write, and the text it takes away.
