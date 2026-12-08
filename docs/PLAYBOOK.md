@@ -569,7 +569,7 @@ Since M7 a rule about a folder or a file is tied to it. In the earlier sections 
 
 ## M8. Hand-in
 
-No new feature but `/facts:list` (step 1.5). The hand-in is this whole playbook, run once in order.
+No new feature but `/facts:list` (step 1.5). The hand-in demo is [DEMO.md](./DEMO.md): a three-minute run on a TodoMVC clone that starts with the install from the marketplace. On the owner's word (2026-12-08) it takes the place of step 8.1 and 8.2 below; they stay for whoever wants the full test.
 
 ### 8.1 The whole playbook on one project
 

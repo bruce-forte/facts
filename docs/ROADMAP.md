@@ -140,6 +140,7 @@ In the user's project, and nowhere else:
 - `README.md`: what the plugin does, how to install it, every file it writes and where, "no network calls", the Python requirement, the vendored package and its licence, credit to Trail.
 - Run the demos of M0 to M7 in order on one real project through `./try-plugin`, from an empty `.facts/`.
 - Check on macOS with the Command Line Tools Python if a machine is available; if not, the README says it was tested on Linux only.
+- On the owner's word (2026-12-08) the full run above is replaced by one demo script, [DEMO.md](./DEMO.md): three minutes on a TodoMVC clone, starting with the install from the marketplace.
 - `./check` with no FAIL; work log committed.
 - Added on the owner's word (2026-12-08): `/facts:list`, a command for the list of facts, from their review notes.
 
