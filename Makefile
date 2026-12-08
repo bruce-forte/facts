@@ -4,13 +4,16 @@
 PYTHON ?= python3
 TESTS = -B -m unittest discover -s tests
 
-.PHONY: help test test39 check validate try try-nopython vendor clean
+.PHONY: help test test-fast test39 check validate try try-nopython vendor clean
 
 help:  ## this list
 	@awk -F':.*## ' '/^[a-z0-9-]+:.*## /{printf "  make %-13s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
 test:  ## tests on the system Python
 	$(PYTHON) $(TESTS)
+
+test-fast:  ## the same tests, one file per process, eight at a time; fails when any file does
+	cd tests && ls test_*.py | xargs -P 8 -n 1 $(PYTHON) -B -m unittest -q
 
 test39:  ## tests on Python 3.9, the oldest we support (needs uv)
 	uv run --no-project --python 3.9 python $(TESTS)
