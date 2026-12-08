@@ -80,6 +80,21 @@ One existing test was changed: `tests/test_recall.py`, the "hard rule" fixture n
 
 Ratchet baselines (new; nothing existed before): modules that write files or start a program besides the store: 0. Import edges: 27, in the `IMPORTS` table. Event types with a writer outside the `WRITERS` table: 0. Schema-to-code disagreements: 0.
 
+## After the second review (fdf0f23)
+
+| Command | Result |
+| --- | --- |
+| `python3 -B -m unittest discover -s tests` | 343 tests, OK, 43.2 s |
+| same on Python 3.9 | 343 tests, OK, 45.3 s |
+| `tests/test_concurrency.py`, 8 runs in a row | 8 OK |
+| mutation run: 11 planted bugs against `test_hardening.py` and `test_concurrency.py` | 10 killed, 1 survived |
+
+Killed: fact id matched with `match`; commit matched with `match`; circle walk replaced by the two-fact guard; anchor path outside the project kept; newline repair off; append lock waiting without end (the run hung and was stopped by its timeout); lock timeout not noted; appends not taking turns; unbounded file read; strict UTF-8 on write.
+
+Survived: an append written in 4096-byte pieces. It is harmless while appends take turns under the lock on the file, and taking the turns away is caught, so the two together are covered; the single `os.write` is not tested by itself.
+
+The second review also ran, on its own exports: old against new `lessons` record over 300 random runs of 60 tool calls (identical nudges and state), 54 hook calls over every event type against base (identical output), and 4500 damaged logs through eight hooks and ten tool calls (nothing raised).
+
 ## Not run
 
 - `./check` and `claude plugin validate`: not run. `./check` reads the work log and the README of the hand-in, which this branch does not change; run `make check` after merging.

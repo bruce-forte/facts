@@ -1,7 +1,7 @@
 # Architecture map: the Python of `solution/`
 
 Scope of this run: `solution/facts/*.py` (about 4500 lines, standard library only, Python 3.9+, POSIX).
-Base: `main` at `59f10d8`. Updated after wave 4.
+Base: `main` at `59f10d8`. Updated after the second review.
 
 ## 1. What is live
 
@@ -47,7 +47,7 @@ All file writes go through `Store._write` (secret check first). Kept by `test_on
 | edited-sentence check (200 chars, one sentence) | `server._settle`, `server._settle_stale` | `gate.text_problem`, `gate.TEXT_LENGTH` |
 | "this fact blocks" | `blocking.blocks`, `recall._hard`, inline in `render.fact_line` | `render.blocks` |
 | promotion threshold `2` | `store.fold`, `blocking.THRESHOLD` | `store.PROMOTE_AT` |
-| relative-path check | `lifetime._relative`, `anchors._relative`, inline in `gate.check_matchers` | left: the three differ on purpose (`.facts` is excluded for anchors only). Deferred. |
+| relative-path check | `lifetime._relative`, `anchors._relative`, inline in `gate.check_matchers` | `typed.inside`; `anchors._relative` adds that `.facts` is excluded. The inline one in `gate.check_matchers` is left: its message names the pattern. |
 
 Coupled flags: `lessons.observe` carried `failed`, `sure`, `masked`, `masked_line`, `pair` through 90 lines with five save points. Now a pure `advance(state, ...)` with one load and one save around it. The flags themselves remain; they are local to one function and covered by property tests.
 
@@ -81,5 +81,5 @@ Coupled flags: `lessons.observe` carried `failed`, `sure`, `masked`, `masked_lin
 
 - No CI in the repo. `make check` runs the tests on the system Python and on 3.9, then `./check`.
 - 303 tests, 40 s at base; nearly all of it is starting `sh run.sh` processes. No sleeps.
-- Now 338 tests; `make test-fast` runs the files side by side in 9 s.
+- Now 343 tests; `make test-fast` runs the files side by side in 9 s.
 - No TLA+, Lean or Hypothesis on this machine, and the repo's rule is standard library only with no network call. Formal models were not added; see `verification.md` and bucket 3.
