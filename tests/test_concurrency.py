@@ -66,6 +66,7 @@ class AtTheSameTime(SessionCase):
         ids = [event["id"] for event in self.log()]
         self.assertEqual(len(ids), len(set(ids)))
         self.assertGreater(len(ids), before)
+        self.assertNotIn("\n\n", self.read(".facts", "events.jsonl"))   # and none is left empty
 
     def test_what_a_batch_of_commands_did_is_all_counted(self):
         self.batch({"command": "make build"}, event="PostToolUseFailure", error="exit 2")

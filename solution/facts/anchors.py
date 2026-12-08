@@ -202,7 +202,7 @@ def _renames(store, commit):
 def follow(store, anchor):
     """Where an anchor's path went, when git shows exactly one place; else None."""
     commit = anchor.get("commit")
-    if not commit:
+    if not store.is_commit(commit):   # it goes to git as an argument
         return None
     # The diff starts at the commit the anchor was made at, so it knows the path by its name then.
     old = anchor.get("origin") or anchor.get("path") or ""

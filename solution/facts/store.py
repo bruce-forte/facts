@@ -38,8 +38,6 @@ GITIGNORE = "local/\n"
 # While the folder holds nothing but this checkout's own data, git does not see it at all.
 GITIGNORE_LOCAL_ONLY = "*\n"
 
-# What a fact can be. `superseded` is not written anywhere: a fact is that while its replacement holds.
-STATUSES = ("active", "pending", "retired", "expired", "superseded")
 # The events that end a fact, and the status each leaves it in. An ended fact stays ended.
 ENDS = {"fact.retired": "retired", "fact.expired": "expired"}
 # The breach, counted over every session, from which a rule is promoted and blocks.
@@ -72,8 +70,24 @@ def _validate(event):
 # may come from a merge, a hand edit or another version of the plugin, and one that does not fit is
 # skipped, so that it cannot stop every hook of everyone who pulls it.
 _TEXT_FIELDS = ("id", "type", "ts", "fact", "session", "author", "branch", "source", "kind", "text", "quote",
-                "reason", "tier", "enforcement", "supersedes", "from", "to", "tool", "matched")
+                "reason", "tier", "enforcement", "supersedes", "from", "to", "tool", "matched", "check", "failed",
+                "passed")
 _NEEDED = {"fact.added": ("fact", "kind", "text", "author"), "fact.anchor_moved": ("fact", "from", "to")}
+_FACT_ID = re.compile(r"^f-[0-9a-f]{8,32}$")
+_COMMIT = re.compile(r"^[0-9a-f]{7,64}$")
+TIERS = ("active", "pending")
+# What the fold works out for a fact. A line of the log cannot set these.
+_DERIVED = ("status", "violations", "promoted", "stale", "stale_reason", "ended", "ended_reason", "last_violation",
+            "promoted_by", "promoted_on", "superseded_by", "changed", "back")
+
+
+class UnreadableLines(Exception):
+    """Lines of the log were skipped. Noted in the error log at session start."""
+
+
+def is_commit(value):
+    """Is this a commit id, and nothing git could take for an option?"""
+    return isinstance(value, str) and _COMMIT.match(value) is not None
 
 
 def _texts(value):
@@ -81,31 +95,50 @@ def _texts(value):
 
 
 def _anchor(value):
-    return isinstance(value, dict) and isinstance(value.get("path"), str) \
-        and all(isinstance(item, str) for item in value.values())
+    """An anchor with the parts the plugin can use, or None without a path."""
+    if not isinstance(value, dict) or not isinstance(value.get("path"), str) or not value["path"]:
+        return None
+    return dict((name, item) for name, item in value.items()
+                if isinstance(item, str) and (name != "commit" or is_commit(item)))
 
 
-def readable(event):
-    """Can the plugin work with this line of the log? Looser than the schema, which is for what we write:
-    a field this version does not know is let through, a known field of the wrong type is not."""
-    if not isinstance(event, dict) or not isinstance(event.get("type"), str) or not isinstance(event.get("ts"), str):
-        return False
+def taken(event):
+    """A line of the log as the plugin works with it, or None when it cannot.
+
+    Looser than the schema, which is for what we write. A field this version does not know is let
+    through, and null stands for a field left out. A known field of the wrong type drops the line.
+    Inside `matchers` and `anchors` only the part that cannot be used is dropped, so that a fact
+    from a newer version of the plugin stays in sight.
+    """
+    if not isinstance(event, dict):
+        return None
+    event = dict((name, value) for name, value in event.items() if value is not None)
+    kind = event.get("type")
+    if not isinstance(kind, str) or not isinstance(event.get("ts"), str):
+        return None
     if any(name in event and not isinstance(event[name], str) for name in _TEXT_FIELDS):
-        return False
-    needed = _NEEDED.get(event["type"], ("fact",) if event["type"].startswith("fact.") else ())
-    if any(not event.get(name) for name in needed):
-        return False
-    matchers = event.get("matchers", {})
-    if not isinstance(matchers, dict) or not all(_texts(entries) for entries in matchers.values()):
-        return False
-    anchors = event.get("anchors", [])
-    if not isinstance(anchors, list) or not all(_anchor(anchor) for anchor in anchors):
-        return False
+        return None
+    if any(not event.get(name) for name in _NEEDED.get(kind, ("fact",) if kind.startswith("fact.") else ())):
+        return None
+    # The plugin cannot write an event about a fact with another kind of id: such a fact could never be ended.
+    if "fact" in event and not _FACT_ID.match(event["fact"]):
+        return None
+    if event.get("tier", TIERS[0]) not in TIERS or not isinstance(event.get("always", False), bool):
+        return None
     lifetime = event.get("lifetime", {})
     if not isinstance(lifetime, dict) or any(not isinstance(lifetime.get(name, ""), str)
-                                             for name in ("type", "value", "path", "at")):
-        return False
-    return _texts(event.get("evidence", []))
+                                             for name in ("type", "value", "path")):
+        return None
+    if "at" in lifetime and not is_commit(lifetime["at"]):
+        event["lifetime"] = dict((name, value) for name, value in lifetime.items() if name != "at")
+    if not isinstance(event.get("matchers", {}), dict) or not isinstance(event.get("anchors", []), list) \
+            or not _texts(event.get("evidence", [])):
+        return None
+    if "matchers" in event:
+        event["matchers"] = dict((name, entries) for name, entries in event["matchers"].items() if _texts(entries))
+    if "anchors" in event:
+        event["anchors"] = [anchor for anchor in (_anchor(item) for item in event["anchors"]) if anchor]
+    return event
 
 
 def new_fact_id():
@@ -149,19 +182,14 @@ def fold(events):
     (also true from the second violation on) and `stale`.
     The order of lines in the file does not matter: events are
     taken by time, and a fact is set up before anything that refers to it.
-    A line that stands in the log twice (two branches that both carried it) counts once.
+    Events of the same second are taken as they stand in the file.
     """
-    seen = set()
-    ordered = []
-    for _, event in sorted(enumerate(events), key=lambda pair: (pair[1].get("ts", ""), pair[0])):
-        identity = event.get("id")
-        if identity is None or identity not in seen:
-            seen.add(identity)
-            ordered.append(event)
+    ordered = sorted(enumerate(events), key=lambda pair: (pair[1].get("ts", ""), pair[0]))
+    ordered = [event for _, event in ordered]
     facts = {}
     for event in ordered:
         if event.get("type") == "fact.added":
-            state = dict(event)
+            state = dict((name, value) for name, value in event.items() if name not in _DERIVED)
             state.update(status=state.get("tier", "active"), violations=0, promoted=False, stale=False)
             facts[event["fact"]] = state
     for event in ordered:
@@ -202,7 +230,8 @@ def fold(events):
     for state in sorted(facts.values(), key=lambda item: item["ts"]):
         old = facts.get(state.get("supersedes"))
         if old is not None and old is not state and state["status"] in ("active", "superseded"):
-            if old["status"] in ("active", "pending"):
+            # Two facts that each replace the other: the first one stands, or neither could be seen or ended.
+            if old["status"] in ("active", "pending") and state.get("superseded_by") != old["fact"]:
                 old.update(status="superseded", superseded_by=state["fact"])
     return facts
 
@@ -214,6 +243,7 @@ class Store(object):
         self.environ = os.environ if environ is None else environ
         self._known = None
         self._git = {}
+        self.skipped = 0    # lines of the log the last read could not take
 
     # ---- the one write function -------------------------------------------
 
@@ -278,20 +308,32 @@ class Store(object):
             data = text.encode("utf-8")
             handle = os.open(path, os.O_RDWR | os.O_APPEND | os.O_CREAT, 0o666)
             try:
+                try:   # two hooks that append at the same time take turns
+                    import fcntl
+                    fcntl.flock(handle, fcntl.LOCK_EX)
+                except (ImportError, OSError):
+                    pass
                 # A last line that was cut short (a crash, a hand edit, a merge) would swallow this one.
                 size = os.fstat(handle).st_size
                 if size and os.pread(handle, 1, size - 1) != b"\n":
                     data = b"\n" + data
-                # One write call: the lines of two hooks that run at the same time do not mix.
+                # Written whole, at the end of the file as it is now, not through a buffer in pieces.
                 while data:
                     data = data[os.write(handle, data):]
             finally:
                 os.close(handle)
             return
         temporary = "%s.%s.tmp" % (path, uuid.uuid4().hex[:8])
-        with open(temporary, "w", encoding="utf-8") as handle:
-            handle.write(text)
-        os.replace(temporary, path)
+        try:
+            with open(temporary, "w", encoding="utf-8") as handle:
+                handle.write(text)
+            os.replace(temporary, path)
+        except Exception:
+            try:
+                os.remove(temporary)
+            except OSError:
+                pass
+            raise
 
     # ---- events -------------------------------------------------------------
 
@@ -299,6 +341,8 @@ class Store(object):
         """Check an event and add it to the log. Returns the event as written.
 
         Raises InvalidEvent or secrets.SecretRefused; in both cases nothing is written.
+        Once the event is in the log nothing is raised: FACTS.md is made from the log, and is
+        made again at the next change if it cannot be written now.
         Id, time, author and branch are set here, never by the caller.
         """
         event = {"v": 1, "id": new_event_id(), "type": type}
@@ -316,25 +360,29 @@ class Store(object):
         secrets.check("\n".join(typed.strings(event)), self._known)
         self._write(LOG, json.dumps(event, ensure_ascii=False, sort_keys=False) + "\n", append=True)
         if type.startswith("fact."):
-            try:
-                self.write_facts_md()
-            except (secrets.SecretRefused, OSError) as error:
-                # The event is in the log, and the log is what counts: the list for people is rebuilt
-                # at the next change. Raising here would tell the caller that nothing was written.
-                self._note_error("FACTS.md", error)
+            self.write_facts_md()
         return event
 
     def events(self):
-        """Every event in the log. Lines the plugin cannot work with are skipped: see `readable`."""
+        """Every event in the log, as `taken` gives it. A line the plugin cannot work with is skipped
+        and counted in `self.skipped`; a line that stands twice (both sides of a merge carried it) counts once."""
         result = []
+        seen = set()
+        self.skipped = 0
         try:
-            with open(os.path.join(self.root, LOG), encoding="utf-8") as handle:
+            with open(os.path.join(self.root, LOG), encoding="utf-8", errors="replace") as handle:
                 for line in handle:
-                    try:
-                        event = json.loads(line)
-                    except ValueError:
+                    line = line.strip()
+                    if not line or line in seen:
                         continue
-                    if readable(event):
+                    seen.add(line)
+                    try:
+                        event = taken(json.loads(line))
+                    except (ValueError, RecursionError):
+                        event = None
+                    if event is None:
+                        self.skipped += 1
+                    else:
                         result.append(event)
         except OSError:
             pass
@@ -348,14 +396,25 @@ class Store(object):
         return [state for state in self.facts().values() if state["status"] == "active"]
 
     def write_facts_md(self):
-        """Rebuild FACTS.md from the log. Writes only when the text changed."""
+        """Rebuild FACTS.md from the log. Writes only when the text changed; True when it did.
+
+        Never raises: the list is for people to read, and it is made again at the next change.
+        What went wrong is noted in the error log.
+        """
         if not os.path.exists(os.path.join(self.root, LOG)):
             return False
-        text = render.facts_md(self.current())
-        if self._read(FACTS_MD) == text:
+        try:
+            text = render.facts_md(self.current())
+            if self._read(FACTS_MD) == text:
+                return False
+            self._write(FACTS_MD, text)
+            return True
+        except Exception as error:
+            try:
+                self.log_error("FACTS.md", error)
+            except Exception:
+                pass
             return False
-        self._write(FACTS_MD, text)
-        return True
 
     # ---- this checkout only: .facts/local/ ----------------------------------
 
@@ -370,7 +429,7 @@ class Store(object):
         missing, damaged or holds something else."""
         try:
             found = json.loads(self.read_local(name) or "")
-        except ValueError:
+        except (ValueError, RecursionError):
             return kind()
         return found if isinstance(found, kind) else kind()
 
@@ -380,7 +439,7 @@ class Store(object):
         for line in (self.read_local(name) or "").splitlines():
             try:
                 item = json.loads(line)
-            except ValueError:
+            except (ValueError, RecursionError):
                 continue
             if isinstance(item, dict):
                 found.append(item)
@@ -398,7 +457,7 @@ class Store(object):
 
     def _read(self, name):
         try:
-            with open(os.path.join(self.root, name), encoding="utf-8") as handle:
+            with open(os.path.join(self.root, name), encoding="utf-8", errors="replace") as handle:
                 return handle.read()
         except OSError:
             return None
@@ -498,13 +557,6 @@ class Store(object):
         except secrets.SecretRefused:
             self._write(ERROR_LOG, "%s %s %s\n" % (stamp, where, kind), append=True)
 
-    def _note_error(self, where, error):
-        """`log_error` for a place that must go on whatever happens."""
-        try:
-            self.log_error(where, error)
-        except Exception:
-            pass
-
     # ---- who and where --------------------------------------------------------
 
     def git_run(self, *arguments):
@@ -523,6 +575,7 @@ class Store(object):
         return output if code == 0 else ""
 
     git = _git_output
+    is_commit = staticmethod(is_commit)
 
     def files(self, limit=50000):
         """Project-relative paths of the project's files: git's list, else a walk."""

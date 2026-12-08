@@ -22,7 +22,6 @@ from . import store as store_module
 from . import typed
 
 PASSES = "passes.json"
-THRESHOLD = store_module.PROMOTE_AT
 SHOWN = 80
 
 # The text a file tool is about to write, and the text it takes away.
@@ -274,7 +273,7 @@ def decide(store, session, tool, tool_input, breaches):
     if not stopped:
         # A rule broken once before is promoted by this call, and stops it.
         stopped = [(fact, matched) for fact, matched in breaches
-                   if fact.get("violations", 0) >= THRESHOLD - 1 and fact["fact"] not in passes]
+                   if fact.get("violations", 0) >= store_module.PROMOTE_AT - 1 and fact["fact"] not in passes]
         for fact, matched in stopped:
             event = store.append("fact.violated", fact=fact["fact"], session=session, source="system",
                                  tool=tool, matched=matched)

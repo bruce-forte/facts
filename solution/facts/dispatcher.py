@@ -123,6 +123,9 @@ def _session_start(event, payload, store, session, agent):
     except Exception as error:
         store.log_error("anchors", error)
     store.write_facts_md()
+    if store.skipped:
+        from facts.store import UnreadableLines
+        store.log_error("events.jsonl", UnreadableLines("%d lines could not be read and were skipped" % store.skipped))
     # A new, cleared or compacted conversation no longer holds what was shown before.
     if payload.get("source") != "resume":
         recall.forget_seen(store, session)

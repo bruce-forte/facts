@@ -292,7 +292,7 @@ def met(fact, store, session="", source=None, today=None):
             return "ask", "has the branch %s been merged?" % value
         targets = _targets(store, value, fact.get("branch", ""))
         ref = _branch_ref(store, value)
-        at = lifetime.get("at")
+        at = lifetime.get("at") if store.is_commit(lifetime.get("at")) else None   # it goes to git as an argument
         if at and not lifetime.get("new"):
             target = _inside(store, at, targets)
             if target:
