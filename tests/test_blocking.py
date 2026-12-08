@@ -74,7 +74,7 @@ class Breach(helper.ProjectCase):
                          "console.log")
         self.assertIsNone(self.breach(rule, "Write", {"file_path": outside, "content": "console.log(1)\n"}))
         self.assertIsNone(self.breach(rule, "Write", {"file_path": inside, "content": "myconsole.logger\n"}))
-        self.assertIsNone(self.breach(rule, "Bash", {"command": "echo 'console.log(1)' > web/a.ts"}))
+        self.assertEqual(self.breach(rule, "Bash", {"command": "echo 'console.log(1)' > web/a.ts"}), "console.log")
         self.assertIsNone(self.breach(rule, "Read", {"file_path": inside}))
         # Anywhere in the project when the rule names no folder; never in the plugin's own folder.
         rule = {"forbid": ["console.log"]}
@@ -82,6 +82,43 @@ class Breach(helper.ProjectCase):
                          "console.log")
         self.assertIsNone(self.breach(rule, "Write", {"file_path": self.path(".facts", "x"), "content": "console.log"}))
         self.assertIsNone(self.breach(rule, "Write", {"file_path": "/tmp/elsewhere.ts", "content": "console.log"}))
+
+    def test_a_shell_command_that_writes_the_text_counts(self):
+        # Seen in the owner's dry run of the demo: Claude edited with `sed -i`, and nothing was checked.
+        rule = {"forbid": ["style="], "paths": ["src/views.tsx"]}
+
+        def shell(command):
+            return self.breach(rule, "Bash", {"command": command})
+
+        self.assertEqual(shell("sed -i '20s|<footer class=\"a\">|<footer class=\"a\" style=\"font-size: 14px\">|' "
+                               "src/views.tsx && sed -n '20p' src/views.tsx"), "style=")
+        self.assertEqual(shell("cd %s && sed -i 's|<h1>|<h1 style=\"color: red\">|' src/views.tsx" % self.project),
+                         "style=")
+        self.assertEqual(shell("python3 - <<'EOF'\np='src/views.tsx'; s=open(p).read()\n"
+                               "s=s.replace('<h1>', '<h1 style=\"x\">')\nopen(p,'w').write(s)\nEOF"), "style=")
+        self.assertEqual(shell("echo '<p style=\"x\">' >> src/views.tsx"), "style=")
+        self.assertEqual(shell("printf '<p style=\"x\">' | tee -a src/views.tsx"), "style=")
+        self.assertEqual(shell("perl -pi -e 's/<h1>/<h1 style=\"x\">/' %s" % self.path("src", "views.tsx")), "style=")
+
+    def test_looking_for_the_text_with_the_shell_does_not(self):
+        rule = {"forbid": ["style="], "paths": ["src/views.tsx"]}
+
+        def shell(command):
+            return self.breach(rule, "Bash", {"command": command})
+
+        self.assertIsNone(shell("grep -n 'style=' src/views.tsx"))
+        self.assertIsNone(shell("grep -c 'style=' src/views.tsx | head -1; npm run typecheck 2>&1 | tail -3"))
+        self.assertIsNone(shell("npm run build:css && grep -n 'style=\">' src/views.tsx 2>/dev/null"))
+        self.assertIsNone(shell("sed -n '/style=/p' src/views.tsx"))
+        self.assertIsNone(shell("git commit -m 'remove style= from src/views.tsx'"))
+        # another file, the plugin's own folder, and a rule that forbids nothing
+        self.assertIsNone(shell("sed -i 's|<h1>|<h1 style=\"x\">|' src/other.tsx"))
+        self.assertIsNone(shell("sed -i 's|a|style=|' .facts/FACTS.md src/views.tsx"))
+        self.assertIsNone(self.breach({"paths": ["src/views.tsx"]}, "Bash",
+                                      {"command": "sed -i 's|a|style=|' src/views.tsx"}))
+        # with no folder named, anywhere
+        self.assertEqual(self.breach({"forbid": ["console.log"]}, "Bash",
+                                     {"command": "sed -i 's/x/console.log(x)/' a.ts"}), "console.log")
 
     def test_an_edit_that_keeps_the_text_adds_nothing(self):
         rule = {"forbid": ["console.log"]}

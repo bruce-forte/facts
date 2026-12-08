@@ -2,7 +2,9 @@
 
 Only what a rule forbids can be broken: a command (`forbid_commands`) or a text
 in what a file tool would write (`forbid`, inside the rule's `paths` when it has
-any). Where a rule applies (`paths`, `commands`, `keywords`) only brings it up.
+any). A shell command that writes counts as a file tool: Claude often edits with
+`sed -i` or a short script. Where a rule applies (`paths`, `commands`,
+`keywords`) only brings it up.
 
 The first breach goes through with a reminder and a `fact.violated` event. The
 second, in any session, promotes the rule (`fact.promoted`): that call and every
@@ -13,6 +15,7 @@ Claude can do neither: both are read from the typed text by the hook.
 import json
 import re
 
+from . import lessons
 from . import recall
 from . import store as store_module
 from . import typed
@@ -71,6 +74,53 @@ def _count(entry, text):
     return len(re.findall(before + re.escape(entry) + after, text))
 
 
+# ---- a shell command that writes -------------------------------------------------
+
+_STEP = re.compile(r"&&|\|\||[;\n]")           # a pipeline stays one step
+_QUOTED = re.compile(r"'[^']*'|\"(?:\\.|[^\"\\])*\"")
+_TO_FILE = re.compile(r"(?<![0-9&>])>>?\s*(?!&|/dev/null|\s|>)\S")
+_WORD = re.compile(r"[A-Za-z0-9_@~+./-]+")
+# Programs that print and change nothing, beside the ones a failed check does not count for.
+_READS = lessons.LOOK_ONLY | set("awk jq tr xargs nl column tac rev comm cmp md5sum sha256sum basename dirname".split())
+
+
+def _writes(step):
+    """Can this step of a shell line change a file? Looking (`grep`, `cat`, `sed -n`) cannot."""
+    if _TO_FILE.search(_QUOTED.sub(" ", step)):
+        return True
+    for parts in lessons._segments(step):
+        head = parts[0].rsplit("/", 1)[-1]
+        if head == "sed":
+            if any(part == "--in-place" or re.match(r"-[A-Za-z]*i", part) for part in parts[1:]):
+                return True
+        elif head not in _READS:
+            return True
+    return False
+
+
+def _shell_breach(matchers, command, project):
+    """The forbidden text a shell command would write where the rule applies, or None.
+
+    The command breaks the rule when the text stands in a step that can write
+    (`sed -i`, a script, `>`, `tee`) and, for a rule with `paths`, the command
+    names a file the rule covers. What the command really does is not known:
+    this errs towards stopping, and the person's `allow` lifts it.
+    """
+    if not isinstance(command, str):
+        return None
+    paths = matchers.get("paths") or []
+    named = [recall.relative(word, project) for word in _WORD.findall(command) if "/" in word or "." in word]
+    named = [path for path in named if path]
+    if any(path == store_module.FOLDER or path.startswith(store_module.FOLDER + "/") for path in named):
+        return None
+    if paths and not any(recall.path_matches(pattern, path) for pattern in paths for path in named):
+        return None
+    for entry in matchers.get("forbid") or []:
+        if entry and any(_count(entry, step) and _writes(step) for step in _STEP.split(command)):
+            return entry
+    return None
+
+
 def breach(fact, tool, tool_input, project):
     """The entry of the fact that a tool call breaks, or None."""
     matchers = fact.get("matchers") or {}
@@ -82,7 +132,7 @@ def breach(fact, tool, tool_input, project):
             for entry in matchers.get("forbid_commands") or []:
                 if recall.command_matches(entry, command):
                     return entry
-        return None
+        return _shell_breach(matchers, command, project)
     change = written(tool, tool_input)
     if change is None or not matchers.get("forbid"):
         return None
@@ -102,7 +152,10 @@ def breach(fact, tool, tool_input, project):
 def what(tool, tool_input, matched, project):
     """The call in a few words, for a message: the command, or the file and the text."""
     if tool == "Bash":
-        return "`%s`" % _clip(tool_input.get("command"))
+        command = tool_input.get("command")
+        if isinstance(command, str) and isinstance(matched, str) and not recall.command_matches(matched, command):
+            return "writing `%s` with the shell command `%s`" % (_clip(matched), _clip(command, 60))
+        return "`%s`" % _clip(command)
     change = written(tool, tool_input)
     return "writing `%s` to %s" % (_clip(matched), recall.relative(change[0], project) if change else "a file")
 

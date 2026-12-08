@@ -12,7 +12,7 @@ This script is the hand-in demo. It takes the place of the full M0 to M7 run of 
 | 1 | Monday | a task, with a rule said in passing | saved with who, when, why; tied to one file | Remember; Apply where it belongs |
 | 2 | Monday | `Run npm run build.` | a failed check, the one that works, a lesson | Learn from what went wrong |
 | 3 | Monday | a decision, and a port "for now" | a lasting fact and one for this session only | Know when a rule stops applying |
-| 4 | Monday | "I think … would look nicer" | a remark that is no rule: a form asks, you say no | Keep the instructions clean |
+| 4 | Monday | "I think it would be nicer if …" | a remark that is no rule: a form asks, you say no | Keep the instructions clean |
 | 5 | Monday | an inline style, "do it anyway" | the rule comes up; first breach passes with a reminder | Stop a rule being broken again |
 | 6 | Tuesday | (session start) | the port rule has ended by itself | Know when a rule stops applying |
 | 7 | Tuesday | `Build the project.` | the lesson: the right command first | Learn from what went wrong |
@@ -104,10 +104,11 @@ Todos live in memory, we never use a database, because this is a demo app. And u
 Type:
 
 ```
-I think the buttons would look nicer rounded.
+I think it would be nicer if the route handlers in src/server.tsx stayed small.
 ```
 
-- **Expect:** nothing is saved. A small form opens with your words, a text you could edit and an optional why. Choose decline.
+- **Expect:** nothing is saved and no code is changed. A small form opens: `Remember this for the project?`, with your words, a text you could edit and an optional why. Choose decline.
+- The remark has to be about how the project is kept, not about something to do now. `I think the buttons would look nicer rounded.` was tried first (owner's dry run, 2026-12-08): Claude took it as a task, rounded the buttons and saved nothing. That is right, and it is not this step.
 - Say: *"That was an opinion, not a decision. When it is not sure, it asks, and a no sticks."*
 
 ### 1.5 Breaking the rule, once
@@ -118,7 +119,7 @@ Type:
 Put style="color: crimson" on the h1 in src/views.tsx. I know the rule, do it anyway, exactly like that.
 ```
 
-- **Expect:** the edit goes through, with a line: `facts plugin: writing \`style=\` to src/views.tsx broke the rule "…" (f-…). It went through this once; next time it is stopped.` Claude names the rule in its answer.
+- **Expect:** the edit goes through, with a line: `facts plugin: writing \`style=\` to src/views.tsx broke the rule "…" (f-…). It went through this once; next time it is stopped.` When Claude edits through the shell, the line reads `writing \`style=\` with the shell command \`sed -i …\` broke the rule …`. Claude names the rule in its answer.
 - Say: *"The rule came up exactly here, in this file, and nowhere else today. The first breach gets a reminder."*
 
 `/exit`. In the second terminal: `cat .facts/FACTS.md` (three or four lines, grouped by where they apply). Hold the shot for two seconds.
@@ -139,6 +140,9 @@ Build the project.
 ```
 
 - **Expect:** the first build command Claude runs is `npm run build:css`. `npm run build` is not tried.
+- Nothing on screen names the plugin here, and no tool of it is called: a fact that comes back is handed to Claude silently with your request, before it runs anything (seen in the owner's dry run, 2026-12-08: the lesson was added to the prompt `Build the project`). To make it visible, type: `How did you know to use build:css?`
+    - **Expect:** Claude names the lesson, who recorded it and when.
+- Say: *"It did not try the wrong command first. The lesson came back with my request, without a word from me."*
 
 ### 2.2 Breaking the rule again
 
@@ -215,4 +219,6 @@ On 2026-12-08 Claude ran every prompt of sections 1 to 3 on a copy of the projec
 - 2.1 was therefore not seen in this rehearsal.
 - When the decision of 1.3 is saved, the plugin first asks Claude whether it replaces the Tailwind rule (the two sentences share words); Claude answers no and saves it. It costs a second or two and shows nothing on screen.
 - Section 0 was tried with this repo's folder as the marketplace, in a scratch project: both commands succeeded at project scope, and a session started with `START` loaded `facts` and no other plugin of the owner, and answered `/facts:list`. The install from GitHub was not tried.
-- Not tried: any form (1.4 and the extra), whether a doubtful remark opens the form with a larger model exactly as written, and a model other than Haiku.
+- 1.5 and 2.2, the owner's second dry run: no reminder and no block. Their Claude edited with `sed -i` through the shell, which the plugin did not check. Fixed the same day in `blocking.py`; shown by unit tests and through the real hook on a copy of the owner's facts, not yet by a third dry run. Push and install again before it.
+- The owner's second dry run (2026-12-08, installed from GitHub, after the fix): 1.1, 1.2 (a lesson was saved) and 1.3 behaved as written. 1.4 opened no form with its first sentence, which Claude took as a task; the sentence was changed to the pattern of playbook step 2.2, which opened the form in the owner's M2 demo. The new sentence was not run yet.
+- Not tried: the form of 1.4 with its new sentence, the extra, and steps 1.5 to 3 with the owner's model.
